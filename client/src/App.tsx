@@ -4,15 +4,16 @@ import { ChannelFinderModal } from './components/ChannelFinderModal';
 import { CustomPlaylistModal } from './components/CustomPlaylistModal';
 import { HeaderBar } from './components/HeaderBar';
 import { MatchCenter } from './components/MatchCenter';
+import { ScoreTicker } from './components/ScoreTicker';
 import { VideoTheater } from './components/VideoTheater';
-import { useCustomM3uStorage, useFavorites } from './hooks/useFavorites';
+import { useCustomM3uStorage, useFavorites, useTheme } from './hooks/useFavorites';
 import type { Channel, ChannelsResponse, FootballMatch, MatchesResponse } from './types';
 
 export const App: React.FC = () => {
+  const { theme, toggleTheme } = useTheme();
   const { favoriteIds, toggleFavorite, isFavorite } = useFavorites();
   const { customSourceUrl, saveCustomSourceUrl } = useCustomM3uStorage();
 
-  // Matches state
   const [matchesData, setMatchesData] = useState<MatchesResponse | null>(null);
   const [matchesLoading, setMatchesLoading] = useState(true);
   const [matchesError, setMatchesError] = useState<string | null>(null);
@@ -21,7 +22,6 @@ export const App: React.FC = () => {
   >('all');
   const [selectedLeague, setSelectedLeague] = useState('all');
 
-  // Channels state
   const [channelsData, setChannelsData] = useState<ChannelsResponse | null>(null);
   const [channelsLoading, setChannelsLoading] = useState(true);
   const [channelsError, setChannelsError] = useState<string | null>(null);
@@ -36,13 +36,11 @@ export const App: React.FC = () => {
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [page, setPage] = useState(1);
 
-  // Active player & modals
   const [activeChannel, setActiveChannel] = useState<Channel | null>(null);
   const [activeMatchContext, setActiveMatchContext] = useState<FootballMatch | null>(null);
   const [telecasterModalMatch, setTelecasterModalMatch] = useState<FootballMatch | null>(null);
   const [customModalOpen, setCustomModalOpen] = useState(false);
 
-  // Debounce search query
   useEffect(() => {
     const t = setTimeout(() => {
       setDebouncedQuery(searchQuery);
@@ -132,9 +130,11 @@ export const App: React.FC = () => {
     (channel: Channel, matchCtx?: FootballMatch) => {
       setActiveChannel(channel);
       setActiveMatchContext(matchCtx ?? null);
-      document
-        .getElementById('stadium-theater')
-        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      requestAnimationFrame(() => {
+        document
+          .getElementById('stadium-theater')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
     },
     []
   );
@@ -151,7 +151,7 @@ export const App: React.FC = () => {
   );
 
   return (
-    <div className="min-h-screen pitch-turf-bg text-slate-100">
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <HeaderBar
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
@@ -160,6 +160,8 @@ export const App: React.FC = () => {
         onScopeChange={handleScopeChange}
         counts={channelsData?.counts ?? { all: 0, sports: 0, football: 0 }}
         hasCustomM3u={Boolean(customSourceUrl)}
+        theme={theme}
+        onToggleTheme={toggleTheme}
         onOpenCustomM3u={() => setCustomModalOpen(true)}
         onJumpToLiveMatches={() => {
           setMatchStatusFilter('live');
@@ -167,6 +169,11 @@ export const App: React.FC = () => {
             .getElementById('match-center')
             ?.scrollIntoView({ behavior: 'smooth' });
         }}
+      />
+
+      <ScoreTicker
+        matches={matchesData?.matches ?? []}
+        onSelectMatch={(m) => setTelecasterModalMatch(m)}
       />
 
       <main className="pb-12">
@@ -178,6 +185,10 @@ export const App: React.FC = () => {
           isFavorite={isFavorite}
           onToggleFavorite={toggleFavorite}
           onSelectChannel={handlePlayChannel}
+          onClosePlayer={() => {
+            setActiveChannel(null);
+            setActiveMatchContext(null);
+          }}
           onOpenMatchTelecasters={(m) => setTelecasterModalMatch(m)}
         />
 
@@ -236,10 +247,10 @@ export const App: React.FC = () => {
         />
       </main>
 
-      <footer className="border-t border-white/10 bg-[#05090C] py-6 text-center text-xs text-slate-500">
+      <footer className="border-t border-[var(--border-hairline)] bg-[var(--bg-inset)] py-6 text-center text-xs text-[var(--text-muted)]">
         <p>
-          PitchCast Football IPTV Hub • Streams indexed from{' '}
-          <span className="text-slate-300">iptv-org/iptv</span> • Fixture telecasters &amp; schedules via public football feeds
+          PitchCast Football Broadcast Hub • Indexed from{' '}
+          <span className="text-[var(--text-secondary)]">iptv-org/iptv</span> • Fixture schedules &amp; telecasters via public football feeds
         </p>
       </footer>
 

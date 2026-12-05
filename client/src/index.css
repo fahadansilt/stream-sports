@@ -1,13 +1,76 @@
 @import "tailwindcss";
 
 @layer base {
-  :root {
+  :root,
+  [data-theme="dark"] {
     color-scheme: dark;
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    --bg-canvas: #0a0c10;
+    --bg-surface: #12151c;
+    --bg-surface-elevated: #171b24;
+    --bg-surface-hover: #1d222d;
+    --bg-inset: #080a0e;
+    --border-hairline: rgba(255, 255, 255, 0.085);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --text-primary: #f3f5f8;
+    --text-secondary: #a1aab8;
+    --text-muted: #687385;
+    --accent-live: #e11d48;
+    --accent-live-soft: rgba(225, 29, 72, 0.14);
+    --accent-gold: #d4a843;
+    --accent-gold-soft: rgba(212, 168, 67, 0.14);
+    --cta-bg: #f3f5f8;
+    --cta-text: #0a0c10;
+    --cta-hover: #ffffff;
+    --pill-active-bg: #f3f5f8;
+    --pill-active-text: #0a0c10;
+    --header-bg: rgba(10, 12, 16, 0.9);
+    --hero-overlay: linear-gradient(
+      95deg,
+      rgba(10, 12, 16, 0.95) 0%,
+      rgba(10, 12, 16, 0.78) 52%,
+      rgba(10, 12, 16, 0.94) 100%
+    );
   }
 
-  h1, h2, h3, .font-display {
-    font-family: 'Outfit', 'Inter', sans-serif;
+  [data-theme="light"] {
+    color-scheme: light;
+    --bg-canvas: #f2f4f7;
+    --bg-surface: #ffffff;
+    --bg-surface-elevated: #f8f9fb;
+    --bg-surface-hover: #eef1f5;
+    --bg-inset: #e8ecf1;
+    --border-hairline: rgba(15, 23, 42, 0.1);
+    --border-strong: rgba(15, 23, 42, 0.2);
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --text-muted: #64748b;
+    --accent-live: #dc2626;
+    --accent-live-soft: rgba(220, 38, 38, 0.1);
+    --accent-gold: #b45309;
+    --accent-gold-soft: rgba(180, 83, 9, 0.1);
+    --cta-bg: #0f172a;
+    --cta-text: #ffffff;
+    --cta-hover: #1e293b;
+    --pill-active-bg: #0f172a;
+    --pill-active-text: #ffffff;
+    --header-bg: rgba(255, 255, 255, 0.92);
+    --hero-overlay: linear-gradient(
+      95deg,
+      rgba(15, 23, 42, 0.92) 0%,
+      rgba(15, 23, 42, 0.78) 52%,
+      rgba(15, 23, 42, 0.92) 100%
+    );
+  }
+
+  body {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+  }
+
+  h1, h2, h3, .font-broadcast {
+    font-family: 'Barlow Condensed', 'Plus Jakarta Sans', sans-serif;
+    letter-spacing: 0.015em;
   }
 
   .font-mono-num {
@@ -16,70 +79,49 @@
   }
 }
 
-/* Mowed football turf alternating dark stripes */
-.pitch-turf-bg {
-  background-color: #060b0e;
-  background-image:
-    radial-gradient(ellipse 80% 45% at 50% -10%, rgba(16, 185, 129, 0.16), transparent 70%),
-    radial-gradient(ellipse 50% 30% at 85% 15%, rgba(6, 182, 212, 0.08), transparent 65%),
-    repeating-linear-gradient(
-      90deg,
-      rgba(16, 185, 129, 0.022) 0px,
-      rgba(16, 185, 129, 0.022) 56px,
-      transparent 56px,
-      transparent 112px
-    );
+.studio-panel {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
 }
 
-/* Subtle card grass-line border glow */
-.pitch-card {
-  background: linear-gradient(160deg, rgba(16, 25, 35, 0.92), rgba(9, 15, 22, 0.96));
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.7);
+.studio-panel-elevated {
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-hairline);
 }
 
-.pitch-card:hover {
-  border-color: rgba(16, 185, 129, 0.34);
+.studio-row {
+  border-top: 1px solid var(--border-hairline);
+  transition: background-color 140ms ease;
 }
 
-/* Stadium floodlight frame around active theater */
-.stadium-floodlight {
-  box-shadow:
-    0 0 0 1px rgba(16, 185, 129, 0.22),
-    0 -24px 60px -24px rgba(16, 185, 129, 0.28),
-    0 24px 60px -15px rgba(0, 0, 0, 0.85);
+.studio-row:hover {
+  background-color: var(--bg-surface-hover);
 }
 
-@keyframes live-pulse {
+@keyframes broadcast-pulse {
   0%, 100% {
     opacity: 1;
-    transform: scale(1);
   }
   50% {
-    opacity: 0.45;
-    transform: scale(1.35);
+    opacity: 0.35;
   }
 }
 
-.animate-live-dot {
-  animation: live-pulse 1.5s ease-in-out infinite;
+.animate-broadcast-dot {
+  animation: broadcast-pulse 1.3s ease-in-out infinite;
 }
 
-/* Custom sleek dark scrollbar */
+/* Crisp minimal scrollbar */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #070d11;
+  background: var(--bg-canvas);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.24);
-  border-radius: 9999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(16, 185, 129, 0.45);
+  background: var(--border-strong);
+  border-radius: 4px;
 }

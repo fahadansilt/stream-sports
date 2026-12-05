@@ -2,6 +2,35 @@ import { useCallback, useEffect, useState } from 'react';
 
 const FAVORITES_KEY = 'pitchcast_favorites_v1';
 const CUSTOM_M3U_KEY = 'pitchcast_custom_m3u_v1';
+const THEME_KEY = 'pitchcast_theme_v1';
+
+export type ThemeMode = 'dark' | 'light';
+
+export function useTheme() {
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try {
+      const saved = localStorage.getItem(THEME_KEY);
+      return saved === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // ignore
+    }
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
+
+  return { theme, toggleTheme };
+}
 
 export function useFavorites() {
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => {

@@ -57,28 +57,28 @@ export const ChannelFinderModal: React.FC<ChannelFinderModalProps> = ({
     return (
       <div
         key={ch.id}
-        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#0A1117] px-3 py-2.5 transition hover:border-emerald-400/40"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 transition hover:border-[var(--border-strong)]"
       >
         <div className="flex min-w-0 items-center gap-2.5">
-          <ChannelLogo src={ch.logo} sizeClass="h-8 w-8" />
+          <ChannelLogo src={ch.logo} name={ch.cleanName} sizeClass="h-8 w-8" />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="truncate text-sm font-semibold text-white">
+              <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
                 {ch.cleanName}
               </span>
               {ch.countryFlag && <span className="text-xs">{ch.countryFlag}</span>}
               {ch.quality && (
-                <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-emerald-300">
+                <span className="rounded bg-[var(--bg-inset)] px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-[var(--text-secondary)]">
                   {ch.quality}
                 </span>
               )}
               {ch.isGeoBlocked && (
-                <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                <span className="rounded bg-[var(--bg-inset)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent-gold)]">
                   Geo-blocked
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-[var(--text-muted)]">
               {ch.countryName ?? 'International'} •{' '}
               {ch.isHttpStream ? 'HTTP via Server Proxy' : 'HTTPS Stream'}
             </p>
@@ -87,19 +87,17 @@ export const ChannelFinderModal: React.FC<ChannelFinderModalProps> = ({
 
         <div className="flex items-center gap-2">
           {probe === 'loading' ? (
-            <span className="text-[11px] text-slate-400">Checking...</span>
+            <span className="text-[11px] text-[var(--text-muted)]">Checking...</span>
           ) : probe ? (
             <span
-              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium ${
-                probe.online
-                  ? 'bg-emerald-500/15 text-emerald-300'
-                  : 'bg-rose-500/15 text-rose-300'
+              className={`inline-flex items-center gap-1 font-mono-num text-[11px] font-medium ${
+                probe.online ? 'text-emerald-500' : 'text-[var(--accent-live)]'
               }`}
             >
               {probe.online ? (
                 <>
                   <CheckCircle2 className="h-3 w-3" />
-                  Online ({probe.latencyMs}ms)
+                  {probe.latencyMs}ms
                 </>
               ) : (
                 <>
@@ -112,7 +110,7 @@ export const ChannelFinderModal: React.FC<ChannelFinderModalProps> = ({
             <button
               type="button"
               onClick={() => handleProbe(ch.id)}
-              className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:border-cyan-400/40 hover:text-cyan-200"
+              className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             >
               <Activity className="h-3 w-3" />
               Test
@@ -125,9 +123,9 @@ export const ChannelFinderModal: React.FC<ChannelFinderModalProps> = ({
               onPlayChannel(ch, match);
               onClose();
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400"
+            className="inline-flex items-center gap-1.5 rounded bg-[var(--cta-bg)] px-3 py-1.5 text-xs font-bold text-[var(--cta-text)] transition hover:bg-[var(--cta-hover)]"
           >
-            <Play className="h-3.5 w-3.5 fill-current" />
+            <Play className="h-3 w-3 fill-current" />
             Watch
           </button>
         </div>
@@ -137,22 +135,21 @@ export const ChannelFinderModal: React.FC<ChannelFinderModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-emerald-500/25 bg-[#091016] shadow-2xl">
-        {/* Modal Header */}
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-white/10 bg-[#091016]/95 px-5 py-4 backdrop-blur">
+      <div className="studio-panel max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-lg shadow-2xl">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface-elevated)] px-5 py-4">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-400">
+            <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[var(--accent-live)]">
               <Radio className="h-3.5 w-3.5" />
-              <span>{match.leagueName} • Match Telecasters</span>
+              <span>{match.leagueName} • Telecasters</span>
             </div>
-            <h3 className="mt-0.5 font-display text-lg font-bold text-white">
+            <h3 className="mt-0.5 font-broadcast text-xl font-bold uppercase tracking-wide text-[var(--text-primary)]">
               {match.homeTeam.name} vs {match.awayTeam.name}
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:text-white"
+            className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             aria-label="Close telecaster modal"
           >
             <X className="h-4 w-4" />
@@ -160,40 +157,37 @@ export const ChannelFinderModal: React.FC<ChannelFinderModalProps> = ({
         </div>
 
         <div className="space-y-6 p-5">
-          {/* Official Feed Telecasters */}
           <section>
-            <div className="mb-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-300">
-              <Tv className="h-4 w-4 text-emerald-400" />
-              <span>Official Live Feed Telecasters</span>
+            <div className="mb-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+              <Tv className="h-4 w-4 text-[var(--accent-live)]" />
+              <span>Official Feed Telecasters</span>
             </div>
             {feedTelecasters.length === 0 ? (
-              <p className="rounded-xl border border-white/10 bg-white/[0.02] p-3 text-xs text-slate-400">
-                No match-specific feed telecaster was listed in the live fixture API yet. Check the regional competition broadcasters and matched IPTV channels below.
+              <p className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3 text-xs text-[var(--text-muted)]">
+                No match-specific telecaster listed in the live feed yet. See regional competition broadcasters below.
               </p>
             ) : (
               <div className="space-y-3">
                 {feedTelecasters.map((t) => (
                   <div
                     key={t.name}
-                    className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.04] p-3"
+                    className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3"
                   >
                     <div className="mb-2 flex items-center justify-between">
-                      <span className="font-display text-sm font-bold text-white">
+                      <span className="font-broadcast text-base font-bold uppercase text-[var(--text-primary)]">
                         {t.name}
                       </span>
                       {t.region && (
-                        <span className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-300">
+                        <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
                           {t.region}
                         </span>
                       )}
                     </div>
                     {t.matchedChannels.length > 0 ? (
-                      <div className="space-y-2">
-                        {t.matchedChannels.map(renderChannelRow)}
-                      </div>
+                      <div className="space-y-2">{t.matchedChannels.map(renderChannelRow)}</div>
                     ) : (
-                      <p className="text-xs text-slate-400">
-                        No direct stream named &ldquo;{t.name}&rdquo; in the current M3U playlist — try the regional league broadcasters below.
+                      <p className="text-xs text-[var(--text-muted)]">
+                        No direct stream named &ldquo;{t.name}&rdquo; in active M3U playlist — check regional networks below.
                       </p>
                     )}
                   </div>
@@ -202,35 +196,32 @@ export const ChannelFinderModal: React.FC<ChannelFinderModalProps> = ({
             )}
           </section>
 
-          {/* Regional League Broadcasters */}
           <section>
-            <div className="mb-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-300">
-              <Globe2 className="h-4 w-4 text-cyan-400" />
-              <span>Global League Broadcasters &amp; Matched IPTV Channels</span>
+            <div className="mb-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+              <Globe2 className="h-4 w-4" />
+              <span>Global Competition Broadcasters &amp; Matched Channels</span>
             </div>
             <div className="space-y-3">
               {guideTelecasters.map((t) => (
                 <div
                   key={t.name}
-                  className="rounded-xl border border-white/10 bg-white/[0.02] p-3"
+                  className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3"
                 >
                   <div className="mb-2 flex items-center justify-between">
-                    <span className="font-display text-sm font-bold text-slate-100">
+                    <span className="font-broadcast text-base font-bold uppercase text-[var(--text-primary)]">
                       {t.name}
                     </span>
                     {t.region && (
-                      <span className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
+                      <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
                         {t.region}
                       </span>
                     )}
                   </div>
                   {t.matchedChannels.length > 0 ? (
-                    <div className="space-y-2">
-                      {t.matchedChannels.map(renderChannelRow)}
-                    </div>
+                    <div className="space-y-2">{t.matchedChannels.map(renderChannelRow)}</div>
                   ) : (
-                    <p className="text-xs text-slate-500">
-                      No matching channel currently available in active M3U playlist.
+                    <p className="text-xs text-[var(--text-muted)]">
+                      No matching stream found in active playlist.
                     </p>
                   )}
                 </div>
@@ -238,16 +229,13 @@ export const ChannelFinderModal: React.FC<ChannelFinderModalProps> = ({
             </div>
           </section>
 
-          {/* Suggested Playlist Streams Fallback */}
           {match.suggestedChannels.length > 0 && (
             <section>
-              <div className="mb-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-300">
-                <Radio className="h-4 w-4 text-amber-400" />
-                <span>Recommended Football Streams in Playlist</span>
+              <div className="mb-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                <Radio className="h-4 w-4" />
+                <span>Recommended Football Channels</span>
               </div>
-              <div className="space-y-2">
-                {match.suggestedChannels.map(renderChannelRow)}
-              </div>
+              <div className="space-y-2">{match.suggestedChannels.map(renderChannelRow)}</div>
             </section>
           )}
         </div>

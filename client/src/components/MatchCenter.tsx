@@ -1,16 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import {
-  Calendar,
-  Clock,
-  MapPin,
-  Play,
-  Radio,
-  RefreshCw,
-  Trophy,
-  Tv,
-} from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Calendar, ChevronRight, MapPin, Play, RefreshCw, Tv } from 'lucide-react';
 import type { Channel, FootballMatch, MatchesResponse } from '../types';
-import { FootballCrestIcon, PitchLineOverlay } from './PitchDecoration';
+import { normalizeTeamColor } from './PitchDecoration';
 
 interface MatchCenterProps {
   matchesData: MatchesResponse | null;
@@ -38,16 +29,19 @@ function formatCountdown(targetIso: string, nowMs: number): string {
   return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
 }
 
-function formatLocalKickoff(iso: string): string {
+function formatLocalKickoff(iso: string): { dayLabel: string; timeStr: string } {
   const d = new Date(iso);
   const today = new Date();
   const tomorrow = new Date(today);
   tomorrow.setDate(today.getDate() + 1);
 
   const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  if (d.toDateString() === today.toDateString()) return `Today • ${timeStr}`;
-  if (d.toDateString() === tomorrow.toDateString()) return `Tomorrow • ${timeStr}`;
-  return `${d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} • ${timeStr}`;
+  if (d.toDateString() === today.toDateString()) return { dayLabel: 'Today', timeStr };
+  if (d.toDateString() === tomorrow.toDateString()) return { dayLabel: 'Tomorrow', timeStr };
+  return {
+    dayLabel: d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }),
+    timeStr,
+  };
 }
 
 export const MatchCenter: React.FC<MatchCenterProps> = ({
@@ -70,11 +64,37 @@ export const MatchCenter: React.FC<MatchCenterProps> = ({
   }, []);
 
   const allMatches = matchesData?.matches ?? [];
-  const filteredMatches = allMatches.filter((m) => {
-    if (selectedStatus !== 'all' && m.status !== selectedStatus) return false;
-    if (selectedLeague !== 'all' && m.leagueCode !== selectedLeague) return false;
-    return true;
-  });
+  const filteredMatches = useMemo(
+    () =>
+      allMatches.filter((m) => {
+        if (selectedStatus !== 'all' && m.status !== selectedStatus) return false;
+        if (selectedLeague !== 'all' && m.leagueCode !== selectedLeague) return false;
+        return true;
+      }),
+    [allMatches, selectedStatus, selectedLeague]
+  );
+
+  // Group fixtures by competition for a crisp Score Centre table layout
+  const groupedLeagues = useMemo(() => {
+    const groups = new Map<
+      string,
+      { code: string; name: string; logo: string; items: FootballMatch[] }
+    >();
+    for (const m of filteredMatches.slice(0, 32)) {
+      const existing = groups.get(m.leagueCode);
+      if (existing) {
+        existing.items.push(m);
+      } else {
+        groups.set(m.leagueCode, {
+          code: m.leagueCode,
+          name: m.leagueName,
+          logo: m.leagueLogo,
+          items: [m],
+        });
+      }
+    }
+    return [...groups.values()];
+  }, [filteredMatches]);
 
   const spotlightMatch =
     allMatches.find((m) => m.status === 'live') ??
@@ -82,160 +102,148 @@ export const MatchCenter: React.FC<MatchCenterProps> = ({
     allMatches[0] ??
     null;
 
+  const homeColor = normalizeTeamColor(spotlightMatch?.homeTeam.color, '#E2E8F0');
+  const awayColor = normalizeTeamColor(spotlightMatch?.awayTeam.color, '#94A3B8');
+
   return (
     <section
       id="match-center"
-      className="mx-auto max-w-[1440px] scroll-mt-20 space-y-5 px-4 pt-7 sm:px-6"
+      className="mx-auto max-w-[1440px] scroll-mt-16 space-y-5 px-4 pt-5 sm:px-6"
     >
-      {/* Section Heading */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-emerald-400">
-            <Trophy className="h-3.5 w-3.5" />
-            <span>Football Matchday Center</span>
-          </div>
-          <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
-            Live &amp; Upcoming Football Fixtures
-          </h1>
-        </div>
-
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-emerald-400/40 hover:text-emerald-300 disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Refresh Fixtures
-        </button>
-      </div>
-
-      {/* Spotlight Hero Stadium Card */}
+      {/* Featured Matchday Broadcast Banner */}
       {spotlightMatch && (
-        <div className="relative overflow-hidden rounded-2xl border border-emerald-500/25 bg-gradient-to-br from-[#0B171D] via-[#091217] to-[#060B0E] p-5 shadow-2xl sm:p-6">
-          <PitchLineOverlay className="absolute inset-0 h-full w-full opacity-75" />
+        <div className="relative overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[#0A0C10] text-white shadow-xl">
+          <img
+            src="/stadium-hero.jpg"
+            alt=""
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-45"
+          />
+          <div
+            className="pointer-events-none absolute inset-0"
+            style={{ background: 'var(--hero-overlay)' }}
+          />
 
-          <div className="relative z-10 flex flex-col gap-5">
-            {/* Top League & Status Row */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="relative z-10 flex flex-col gap-5 p-5 sm:p-7">
+            {/* Top Meta Row */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
               <div className="flex items-center gap-2.5">
-                {spotlightMatch.leagueLogo ? (
+                {spotlightMatch.leagueLogo && (
                   <img
                     src={spotlightMatch.leagueLogo}
                     alt=""
-                    className="h-6 w-6 rounded bg-white/90 p-0.5 object-contain"
+                    className="h-5 w-5 rounded bg-white p-0.5 object-contain"
                   />
-                ) : (
-                  <FootballCrestIcon className="h-5 w-5 text-emerald-400" />
                 )}
-                <span className="font-display text-sm font-bold uppercase tracking-wider text-emerald-300">
+                <span className="font-broadcast text-base font-bold uppercase tracking-wider text-slate-100">
                   {spotlightMatch.leagueName}
                 </span>
-                <span className="rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-emerald-200">
-                  {spotlightMatch.status === 'live' ? 'Live Spotlight' : 'Featured Kickoff'}
+                <span className="border-l border-white/20 pl-2.5 text-[11px] font-semibold uppercase tracking-widest text-amber-300">
+                  {spotlightMatch.status === 'live' ? 'Live Broadcast' : 'Featured Matchday'}
                 </span>
               </div>
 
-              <div className="flex items-center gap-3 text-xs text-slate-300">
+              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300">
                 {spotlightMatch.venue && (
                   <span className="inline-flex items-center gap-1 text-slate-300">
-                    <MapPin className="h-3.5 w-3.5 text-emerald-400" />
+                    <MapPin className="h-3.5 w-3.5 text-slate-400" />
                     {spotlightMatch.venue}
                   </span>
                 )}
                 {spotlightMatch.status === 'live' ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500 px-3 py-1 font-mono-num text-xs font-extrabold text-slate-950">
-                    <span className="h-2 w-2 rounded-full bg-slate-950 animate-live-dot" />
+                  <span className="inline-flex items-center gap-1.5 rounded bg-[#E11D48] px-2.5 py-1 font-mono-num text-xs font-bold text-white">
+                    <span className="h-1.5 w-1.5 rounded-full bg-white animate-broadcast-dot" />
                     LIVE {spotlightMatch.clock || spotlightMatch.statusDetail}
                   </span>
                 ) : spotlightMatch.status === 'upcoming' ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-500/15 px-3 py-1 font-mono-num text-xs font-bold text-amber-200">
-                    <Clock className="h-3.5 w-3.5" />
-                    Kickoff in {formatCountdown(spotlightMatch.startTime, nowMs)}
+                  <span className="rounded border border-white/20 bg-black/50 px-2.5 py-1 font-mono-num text-xs font-semibold text-amber-300">
+                    KICKOFF IN {formatCountdown(spotlightMatch.startTime, nowMs)}
                   </span>
                 ) : (
-                  <span className="rounded-full bg-white/10 px-3 py-1 font-mono-num text-xs font-bold text-slate-200">
+                  <span className="rounded bg-white/15 px-2.5 py-1 font-mono-num text-xs font-bold">
                     {spotlightMatch.statusDetail || 'FT'}
                   </span>
                 )}
               </div>
             </div>
 
-            {/* Teams & Scoreboard */}
-            <div className="grid grid-cols-1 items-center gap-4 md:grid-cols-11">
-              {/* Home Team */}
-              <div className="flex items-center justify-center gap-3 md:col-span-4 md:justify-end">
+            {/* Scoreboard Matchup with Club Jersey Color Bars */}
+            <div className="grid grid-cols-1 items-center gap-5 md:grid-cols-11">
+              {/* Home Club */}
+              <div className="flex items-center justify-center gap-3.5 md:col-span-4 md:justify-end">
                 <div className="text-center md:text-right">
-                  <p className="font-display text-lg font-extrabold text-white sm:text-2xl">
+                  <h1 className="font-broadcast text-2xl font-extrabold uppercase tracking-wide text-white sm:text-3xl">
                     {spotlightMatch.homeTeam.name}
-                  </p>
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  </h1>
+                  <span className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">
                     Home
                   </span>
                 </div>
-                {spotlightMatch.homeTeam.logo ? (
+                {spotlightMatch.homeTeam.logo && (
                   <img
                     src={spotlightMatch.homeTeam.logo}
                     alt={spotlightMatch.homeTeam.name}
-                    className="h-14 w-14 shrink-0 object-contain drop-shadow-[0_6px_16px_rgba(0,0,0,0.65)] sm:h-16 sm:w-16"
+                    className="h-14 w-14 shrink-0 object-contain drop-shadow-lg sm:h-16 sm:w-16"
                   />
-                ) : (
-                  <FootballCrestIcon className="h-12 w-12 text-emerald-400" />
                 )}
+                <div
+                  className="hidden h-12 w-1.5 rounded-sm md:block"
+                  style={{ backgroundColor: homeColor }}
+                />
               </div>
 
-              {/* Center Score / Time */}
+              {/* Center Score / Kickoff */}
               <div className="flex flex-col items-center justify-center md:col-span-3">
                 {spotlightMatch.status === 'upcoming' ? (
-                  <div className="rounded-2xl border border-white/15 bg-[#060B0E]/85 px-5 py-2.5 text-center backdrop-blur">
-                    <span className="font-display text-xl font-extrabold tracking-widest text-emerald-400">
+                  <div className="rounded border border-white/15 bg-black/55 px-6 py-2.5 text-center backdrop-blur-sm">
+                    <span className="font-broadcast text-xl font-extrabold tracking-widest text-slate-300">
                       VS
                     </span>
-                    <p className="mt-0.5 font-mono-num text-xs font-semibold text-slate-200">
-                      {formatLocalKickoff(spotlightMatch.startTime)}
+                    <p className="font-mono-num text-xs font-semibold text-white">
+                      {formatLocalKickoff(spotlightMatch.startTime).dayLabel} •{' '}
+                      {formatLocalKickoff(spotlightMatch.startTime).timeStr}
                     </p>
                   </div>
                 ) : (
-                  <div className="rounded-2xl border border-emerald-400/30 bg-[#060B0E]/90 px-6 py-2.5 text-center backdrop-blur">
+                  <div className="rounded border border-white/20 bg-black/65 px-7 py-2.5 text-center backdrop-blur-sm">
                     <div className="font-mono-num text-3xl font-extrabold tracking-wider text-white sm:text-4xl">
-                      {spotlightMatch.homeTeam.score}{' '}
-                      <span className="text-emerald-400">:</span>{' '}
-                      {spotlightMatch.awayTeam.score}
+                      {spotlightMatch.homeTeam.score} – {spotlightMatch.awayTeam.score}
                     </div>
-                    <p className="mt-0.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+                    <p className="text-[11px] font-bold uppercase tracking-widest text-rose-400">
                       {spotlightMatch.statusDetail}
                     </p>
                   </div>
                 )}
               </div>
 
-              {/* Away Team */}
-              <div className="flex items-center justify-center gap-3 md:col-span-4 md:justify-start">
-                {spotlightMatch.awayTeam.logo ? (
+              {/* Away Club */}
+              <div className="flex items-center justify-center gap-3.5 md:col-span-4 md:justify-start">
+                <div
+                  className="hidden h-12 w-1.5 rounded-sm md:block"
+                  style={{ backgroundColor: awayColor }}
+                />
+                {spotlightMatch.awayTeam.logo && (
                   <img
                     src={spotlightMatch.awayTeam.logo}
                     alt={spotlightMatch.awayTeam.name}
-                    className="h-14 w-14 shrink-0 object-contain drop-shadow-[0_6px_16px_rgba(0,0,0,0.65)] sm:h-16 sm:w-16"
+                    className="h-14 w-14 shrink-0 object-contain drop-shadow-lg sm:h-16 sm:w-16"
                   />
-                ) : (
-                  <FootballCrestIcon className="h-12 w-12 text-cyan-400" />
                 )}
                 <div className="text-center md:text-left">
-                  <p className="font-display text-lg font-extrabold text-white sm:text-2xl">
+                  <h2 className="font-broadcast text-2xl font-extrabold uppercase tracking-wide text-white sm:text-3xl">
                     {spotlightMatch.awayTeam.name}
-                  </p>
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  </h2>
+                  <span className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">
                     Away
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Spotlight Telecasters Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#060B0E]/80 px-4 py-3 backdrop-blur">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-300">
-                  <Tv className="h-3.5 w-3.5 text-emerald-400" />
+            {/* Official Telecasters + Watch Actions */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-white/10 bg-black/55 px-4 py-2.5 backdrop-blur-sm">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-slate-300">
+                  <Tv className="h-3.5 w-3.5 text-amber-400" />
                   Telecasters:
                 </span>
                 {spotlightMatch.telecasters
@@ -244,29 +252,28 @@ export const MatchCenter: React.FC<MatchCenterProps> = ({
                   .map((t) => (
                     <span
                       key={t.name}
-                      className="rounded-md border border-cyan-400/30 bg-cyan-500/10 px-2 py-0.5 text-xs font-semibold text-cyan-200"
+                      className="rounded border border-white/15 bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-white"
                     >
                       {t.name}
                     </span>
                   ))}
-                {spotlightMatch.telecasters.filter((t) => t.type === 'feed').length ===
-                  0 && (
-                  <span className="text-xs text-slate-400">
+                {spotlightMatch.telecasters.filter((t) => t.type === 'feed').length === 0 && (
+                  <span className="text-slate-300">
                     {spotlightMatch.telecasters
                       .slice(0, 4)
                       .map((t) => t.name)
-                      .join(' • ')}
+                      .join(' · ')}
                   </span>
                 )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {spotlightMatch.suggestedChannels.slice(0, 3).map((ch) => (
+                {spotlightMatch.suggestedChannels.slice(0, 2).map((ch) => (
                   <button
                     key={ch.id}
                     type="button"
                     onClick={() => onPlayChannel(ch, spotlightMatch)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400"
+                    className="inline-flex items-center gap-1.5 rounded bg-white px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-slate-200"
                   >
                     <Play className="h-3 w-3 fill-current" />
                     {ch.cleanName}
@@ -275,9 +282,10 @@ export const MatchCenter: React.FC<MatchCenterProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenTelecasters(spotlightMatch)}
-                  className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-emerald-400/40 hover:text-white"
+                  className="inline-flex items-center gap-1 rounded border border-white/20 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/10"
                 >
                   All Telecasters
+                  <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>
@@ -285,24 +293,14 @@ export const MatchCenter: React.FC<MatchCenterProps> = ({
         </div>
       )}
 
-      {/* Filter Bar: Status + Leagues */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      {/* Matchday Controls Bar */}
+      <div className="flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-1.5">
           {[
-            { id: 'all', label: `All (${allMatches.length})` },
-            {
-              id: 'live',
-              label: `Live Now (${matchesData?.counts.live ?? 0})`,
-              live: true,
-            },
-            {
-              id: 'upcoming',
-              label: `Upcoming (${matchesData?.counts.upcoming ?? 0})`,
-            },
-            {
-              id: 'finished',
-              label: `Recent Results (${matchesData?.counts.finished ?? 0})`,
-            },
+            { id: 'all', label: `All Fixtures (${allMatches.length})` },
+            { id: 'live', label: `Live (${matchesData?.counts.live ?? 0})`, live: true },
+            { id: 'upcoming', label: `Upcoming (${matchesData?.counts.upcoming ?? 0})` },
+            { id: 'finished', label: `Results (${matchesData?.counts.finished ?? 0})` },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -310,236 +308,232 @@ export const MatchCenter: React.FC<MatchCenterProps> = ({
               onClick={() =>
                 onStatusChange(tab.id as 'all' | 'live' | 'upcoming' | 'finished')
               }
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
                 selectedStatus === tab.id
-                  ? 'bg-emerald-500 text-slate-950'
-                  : 'border border-white/10 bg-[#0B1319] text-slate-300 hover:border-emerald-400/35 hover:text-white'
+                  ? 'bg-[var(--pill-active-bg)] text-[var(--pill-active-text)]'
+                  : 'border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               {tab.live && (matchesData?.counts.live ?? 0) > 0 && (
-                <span
-                  className={`h-2 w-2 rounded-full animate-live-dot ${
-                    selectedStatus === tab.id ? 'bg-slate-950' : 'bg-emerald-400'
-                  }`}
-                />
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-live)] animate-broadcast-dot" />
               )}
               {tab.label}
             </button>
           ))}
         </div>
 
-        {/* League Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+          <select
+            value={selectedLeague}
+            onChange={(e) => onLeagueChange(e.target.value)}
+            aria-label="Filter by football competition"
+            className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] outline-none"
+          >
+            <option value="all">All Competitions ({allMatches.length})</option>
+            {(matchesData?.leagues ?? []).map((lg) => (
+              <option key={lg.code} value={lg.code}>
+                {lg.name} ({lg.count})
+              </option>
+            ))}
+          </select>
+
           <button
             type="button"
-            onClick={() => onLeagueChange('all')}
-            className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-              selectedLeague === 'all'
-                ? 'border border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
-                : 'border border-white/10 bg-[#0B1319] text-slate-400 hover:text-white'
-            }`}
+            onClick={onRefresh}
+            disabled={loading}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] disabled:opacity-50"
           >
-            All Leagues
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
           </button>
-          {(matchesData?.leagues ?? []).map((lg) => (
-            <button
-              key={lg.code}
-              type="button"
-              onClick={() => onLeagueChange(lg.code)}
-              className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                selectedLeague === lg.code
-                  ? 'border border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
-                  : 'border border-white/10 bg-[#0B1319] text-slate-400 hover:text-white'
-              }`}
-            >
-              {lg.name} ({lg.count})
-            </button>
-          ))}
         </div>
       </div>
 
-      {/* Matches Grid */}
+      {/* Fixtures Error / Loading / Grouped League Rows */}
       {error && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200">
+        <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-400">
           {error}
         </div>
       )}
 
       {loading && allMatches.length === 0 ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, idx) => (
+        <div className="space-y-3">
+          {Array.from({ length: 3 }).map((_, idx) => (
             <div
               key={idx}
-              className="h-52 animate-pulse rounded-2xl border border-white/10 bg-white/[0.03]"
+              className="studio-panel h-36 animate-pulse rounded-lg"
             />
           ))}
         </div>
-      ) : filteredMatches.length === 0 ? (
-        <div className="rounded-2xl border border-white/10 bg-[#091016] p-8 text-center">
-          <Calendar className="mx-auto h-8 w-8 text-slate-500" />
-          <p className="mt-2 font-display text-base font-bold text-slate-200">
-            No fixtures match the current filter
+      ) : groupedLeagues.length === 0 ? (
+        <div className="studio-panel rounded-lg p-8 text-center">
+          <Calendar className="mx-auto h-7 w-7 text-[var(--text-muted)]" />
+          <p className="mt-2 font-broadcast text-lg font-bold uppercase text-[var(--text-primary)]">
+            No Fixtures Found
           </p>
-          <p className="mt-1 text-xs text-slate-400">
-            Try switching to &ldquo;All&rdquo; or selecting another football competition.
+          <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+            Switch competition or status filters to see upcoming football matches.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {filteredMatches.slice(0, 18).map((match) => {
-            const feedTelecasters = match.telecasters.filter((t) => t.type === 'feed');
-            const displayTelecasters =
-              feedTelecasters.length > 0
-                ? feedTelecasters
-                : match.telecasters.slice(0, 4);
-
-            return (
-              <article
-                key={match.id}
-                className={`pitch-card flex flex-col justify-between rounded-2xl p-4 transition ${
-                  match.status === 'live'
-                    ? 'border-emerald-400/40 shadow-[0_0_24px_rgba(16,185,129,0.12)]'
-                    : ''
-                }`}
-              >
-                <div>
-                  {/* Card Top: League + Match Status */}
-                  <div className="flex items-center justify-between gap-2 border-b border-white/5 pb-2.5">
-                    <div className="flex min-w-0 items-center gap-2">
-                      {match.leagueLogo ? (
-                        <img
-                          src={match.leagueLogo}
-                          alt=""
-                          className="h-4 w-4 rounded bg-white/90 p-0.5 object-contain"
-                        />
-                      ) : (
-                        <FootballCrestIcon className="h-4 w-4 text-emerald-400" />
-                      )}
-                      <span className="truncate text-[11px] font-bold uppercase tracking-wider text-slate-300">
-                        {match.leagueName}
-                      </span>
-                    </div>
-
-                    {match.status === 'live' ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500 px-2.5 py-0.5 font-mono-num text-[11px] font-extrabold text-slate-950">
-                        <span className="h-1.5 w-1.5 rounded-full bg-slate-950 animate-live-dot" />
-                        LIVE {match.clock || match.statusDetail}
-                      </span>
-                    ) : match.status === 'upcoming' ? (
-                      <span className="shrink-0 font-mono-num text-[11px] font-semibold text-amber-300">
-                        {formatLocalKickoff(match.startTime)}
-                      </span>
-                    ) : (
-                      <span className="shrink-0 rounded bg-white/10 px-2 py-0.5 font-mono-num text-[11px] font-bold text-slate-300">
-                        {match.statusDetail || 'FT'}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Teams & Scoreboard */}
-                  <div className="my-3.5 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        {match.homeTeam.logo ? (
-                          <img
-                            src={match.homeTeam.logo}
-                            alt=""
-                            className="h-7 w-7 shrink-0 object-contain"
-                          />
-                        ) : (
-                          <FootballCrestIcon className="h-6 w-6 text-emerald-400" />
-                        )}
-                        <span className="truncate font-display text-sm font-bold text-white">
-                          {match.homeTeam.name}
-                        </span>
-                      </div>
-                      <span className="font-mono-num text-base font-extrabold text-white">
-                        {match.status === 'upcoming' ? '–' : match.homeTeam.score}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        {match.awayTeam.logo ? (
-                          <img
-                            src={match.awayTeam.logo}
-                            alt=""
-                            className="h-7 w-7 shrink-0 object-contain"
-                          />
-                        ) : (
-                          <FootballCrestIcon className="h-6 w-6 text-cyan-400" />
-                        )}
-                        <span className="truncate font-display text-sm font-bold text-white">
-                          {match.awayTeam.name}
-                        </span>
-                      </div>
-                      <span className="font-mono-num text-base font-extrabold text-white">
-                        {match.status === 'upcoming' ? '–' : match.awayTeam.score}
-                      </span>
-                    </div>
-                  </div>
+        <div className="space-y-4">
+          {groupedLeagues.map((group) => (
+            <div key={group.code} className="studio-panel overflow-hidden rounded-lg">
+              {/* Competition Header Band */}
+              <div className="flex items-center justify-between bg-[var(--bg-surface-elevated)] px-4 py-2">
+                <div className="flex items-center gap-2.5">
+                  {group.logo && (
+                    <img
+                      src={group.logo}
+                      alt=""
+                      className="h-4 w-4 rounded bg-white p-0.5 object-contain"
+                    />
+                  )}
+                  <h3 className="font-broadcast text-sm font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                    {group.name}
+                  </h3>
                 </div>
+                <span className="font-mono-num text-[11px] text-[var(--text-muted)]">
+                  {group.items.length} {group.items.length === 1 ? 'fixture' : 'fixtures'}
+                </span>
+              </div>
 
-                {/* Telecasters & Playable IPTV Matches */}
-                <div className="space-y-2 border-t border-white/10 pt-3">
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      <Radio className="h-3 w-3 text-emerald-400" />
-                      {match.status === 'live'
-                        ? 'Live Telecasters'
-                        : 'TV Telecasters'}
-                    </span>
-                    {match.venue && (
-                      <span className="max-w-[55%] truncate text-[10px] text-slate-500">
-                        {match.venue}
-                      </span>
-                    )}
-                  </div>
+              {/* Fixture Rows */}
+              <div>
+                {group.items.map((match) => {
+                  const ko = formatLocalKickoff(match.startTime);
+                  const feedBroadcasters = match.telecasters.filter(
+                    (t) => t.type === 'feed'
+                  );
+                  const shownTelecasters = (
+                    feedBroadcasters.length ? feedBroadcasters : match.telecasters
+                  ).slice(0, 3);
+                  const hColor = normalizeTeamColor(match.homeTeam.color, '#64748B');
+                  const aColor = normalizeTeamColor(match.awayTeam.color, '#64748B');
 
-                  {/* Official broadcaster chips */}
-                  <div className="flex flex-wrap gap-1">
-                    {displayTelecasters.slice(0, 4).map((t) => (
-                      <span
-                        key={t.name}
-                        className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
-                          t.type === 'feed'
-                            ? 'border border-cyan-400/30 bg-cyan-500/10 text-cyan-200'
-                            : 'border border-white/10 bg-white/5 text-slate-300'
-                        }`}
-                      >
-                        {t.name}
-                      </span>
-                    ))}
-                  </div>
-
-                  {/* Watchable matched IPTV streams */}
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
-                    <div className="flex flex-wrap gap-1">
-                      {match.suggestedChannels.slice(0, 2).map((ch) => (
-                        <button
-                          key={ch.id}
-                          type="button"
-                          onClick={() => onPlayChannel(ch, match)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-300 transition hover:bg-emerald-500 hover:text-slate-950"
-                        >
-                          <Play className="h-2.5 w-2.5 fill-current" />
-                          {ch.cleanName}
-                        </button>
-                      ))}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onOpenTelecasters(match)}
-                      className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:border-emerald-400/40 hover:text-emerald-300"
+                  return (
+                    <article
+                      key={match.id}
+                      className="studio-row grid grid-cols-1 items-center gap-3 px-4 py-3 md:grid-cols-12"
                     >
-                      All Channels
-                    </button>
-                  </div>
-                </div>
-              </article>
-            );
-          })}
+                      {/* Time / Live Clock */}
+                      <div className="flex items-center justify-between md:col-span-2 md:block">
+                        {match.status === 'live' ? (
+                          <span className="inline-flex items-center gap-1.5 rounded bg-[var(--accent-live)] px-2 py-0.5 font-mono-num text-[11px] font-bold text-white">
+                            <span className="h-1.5 w-1.5 rounded-full bg-white animate-broadcast-dot" />
+                            {match.clock || match.statusDetail || 'LIVE'}
+                          </span>
+                        ) : match.status === 'upcoming' ? (
+                          <div>
+                            <div className="font-mono-num text-xs font-bold text-[var(--text-primary)]">
+                              {ko.timeStr}
+                            </div>
+                            <div className="text-[11px] text-[var(--text-muted)]">
+                              {ko.dayLabel}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="rounded bg-[var(--bg-inset)] px-2 py-0.5 font-mono-num text-[11px] font-bold text-[var(--text-secondary)]">
+                            {match.statusDetail || 'FT'}
+                          </span>
+                        )}
+
+                        {match.venue && (
+                          <span className="truncate text-[11px] text-[var(--text-muted)] md:hidden">
+                            {match.venue}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Teams & Scoreline */}
+                      <div className="flex items-center gap-3 md:col-span-5">
+                        {/* Home */}
+                        <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
+                          <span className="truncate text-right text-xs font-semibold text-[var(--text-primary)] sm:text-sm">
+                            {match.homeTeam.name}
+                          </span>
+                          {match.homeTeam.logo && (
+                            <img
+                              src={match.homeTeam.logo}
+                              alt=""
+                              className="h-6 w-6 shrink-0 object-contain"
+                            />
+                          )}
+                          <span
+                            className="h-5 w-1 shrink-0 rounded-full"
+                            style={{ backgroundColor: hColor }}
+                          />
+                        </div>
+
+                        {/* Center Score / VS */}
+                        <div className="w-14 shrink-0 text-center font-mono-num text-xs font-bold">
+                          {match.status === 'upcoming' ? (
+                            <span className="text-[var(--text-muted)]">VS</span>
+                          ) : (
+                            <span className="rounded bg-[var(--bg-inset)] px-2 py-1 text-[var(--text-primary)]">
+                              {match.homeTeam.score}-{match.awayTeam.score}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Away */}
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <span
+                            className="h-5 w-1 shrink-0 rounded-full"
+                            style={{ backgroundColor: aColor }}
+                          />
+                          {match.awayTeam.logo && (
+                            <img
+                              src={match.awayTeam.logo}
+                              alt=""
+                              className="h-6 w-6 shrink-0 object-contain"
+                            />
+                          )}
+                          <span className="truncate text-xs font-semibold text-[var(--text-primary)] sm:text-sm">
+                            {match.awayTeam.name}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Official Telecasters */}
+                      <div className="flex flex-wrap items-center gap-1.5 md:col-span-2">
+                        {shownTelecasters.map((t) => (
+                          <span
+                            key={t.name}
+                            className="rounded border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]"
+                          >
+                            {t.name}
+                          </span>
+                        ))}
+                      </div>
+
+                      {/* Watchable IPTV Channels + Modal Trigger */}
+                      <div className="flex flex-wrap items-center justify-end gap-1.5 md:col-span-3">
+                        {match.suggestedChannels.slice(0, 1).map((ch) => (
+                          <button
+                            key={ch.id}
+                            type="button"
+                            onClick={() => onPlayChannel(ch, match)}
+                            className="inline-flex max-w-[175px] items-center gap-1.5 truncate rounded border border-[var(--border-strong)] bg-[var(--bg-surface-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)] transition hover:bg-[var(--cta-bg)] hover:text-[var(--cta-text)]"
+                          >
+                            <Play className="h-2.5 w-2.5 shrink-0 fill-current" />
+                            <span className="truncate">{ch.cleanName}</span>
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => onOpenTelecasters(match)}
+                          className="rounded border border-[var(--border-hairline)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                        >
+                          Telecasters
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </section>

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ListPlus, Radio, Search, Tv } from 'lucide-react';
-import { FootballCrestIcon } from './PitchDecoration';
+import { ListPlus, Moon, Search, Sun } from 'lucide-react';
+import type { ThemeMode } from '../hooks/useFavorites';
+import { BroadcastShieldIcon } from './PitchDecoration';
 
 interface HeaderBarProps {
   searchQuery: string;
@@ -10,6 +11,8 @@ interface HeaderBarProps {
   onScopeChange: (scope: 'football' | 'sports' | 'all') => void;
   counts: { all: number; sports: number; football: number };
   hasCustomM3u: boolean;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
   onOpenCustomM3u: () => void;
   onJumpToLiveMatches: () => void;
 }
@@ -22,6 +25,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onScopeChange,
   counts,
   hasCustomM3u,
+  theme,
+  onToggleTheme,
   onOpenCustomM3u,
   onJumpToLiveMatches,
 }) => {
@@ -55,100 +60,77 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   }, []);
 
   return (
-    <header className="sticky top-0 z-40 border-b border-emerald-500/15 bg-[#060B0E]/85 backdrop-blur-xl">
-      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-        {/* Brand */}
+    <header className="sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--header-bg)] backdrop-blur-md">
+      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+        {/* Broadcast Masthead */}
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-400/30 bg-emerald-500/15 text-emerald-400 shadow-[0_0_20px_rgba(16,185,129,0.25)]">
-            <FootballCrestIcon className="h-6 w-6" />
+          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[var(--accent-live)] text-white">
+            <BroadcastShieldIcon className="h-4 w-4" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-display text-xl font-extrabold tracking-tight text-white">
-                PITCH<span className="text-emerald-400">CAST</span>
-              </span>
-              <span className="hidden rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-emerald-300 sm:inline-block">
-                Football IPTV
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-400">
-              Live Matchday Telecasters &amp; Stadium Stream Hub
-            </p>
+          <div className="flex items-baseline gap-2.5">
+            <span className="font-broadcast text-2xl font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+              PitchCast
+            </span>
+            <span className="hidden border-l border-[var(--border-hairline)] pl-2.5 text-[11px] font-semibold uppercase tracking-widest text-[var(--text-muted)] sm:inline-block">
+              Football Broadcast
+            </span>
           </div>
         </div>
 
-        {/* Search */}
-        <div className="relative order-3 w-full md:order-2 md:max-w-sm lg:max-w-md">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        {/* Search Input */}
+        <div className="relative order-3 w-full md:order-2 md:max-w-xs lg:max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
           <input
             ref={inputRef}
             type="search"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search football channels, networks, countries... ( / )"
-            className="w-full rounded-xl border border-white/10 bg-[#0C141A] py-2 pl-10 pr-4 text-sm text-slate-100 placeholder-slate-500 outline-none transition focus:border-emerald-400/50 focus:ring-2 focus:ring-emerald-500/20"
+            placeholder="Search channels or countries ( / )"
+            className="w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-1.5 pl-9 pr-3 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none transition focus:border-[var(--border-strong)]"
           />
         </div>
 
-        {/* Right controls */}
+        {/* Right Controls */}
         <div className="order-2 flex items-center gap-2 md:order-3">
           {liveMatchesCount > 0 && (
             <button
               type="button"
               onClick={onJumpToLiveMatches}
-              className="flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/25"
+              className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-live)] px-2.5 py-1.5 font-mono-num text-[11px] font-bold uppercase tracking-wider text-white transition hover:opacity-90"
             >
-              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-live-dot" />
-              <span className="font-mono-num">{liveMatchesCount} LIVE</span>
+              <span className="h-1.5 w-1.5 rounded-full bg-white animate-broadcast-dot" />
+              {liveMatchesCount} Live
             </button>
           )}
 
-          {/* Scope switcher */}
-          <div className="hidden items-center rounded-xl border border-white/10 bg-[#0B1218] p-0.5 xl:flex">
-            <button
-              type="button"
-              onClick={() => onScopeChange('football')}
-              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                playlistScope === 'football'
-                  ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              Football ({counts.football || '—'})
-            </button>
-            <button
-              type="button"
-              onClick={() => onScopeChange('sports')}
-              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                playlistScope === 'sports'
-                  ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              All Sports ({counts.sports || '—'})
-            </button>
-            <button
-              type="button"
-              onClick={() => onScopeChange('all')}
-              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                playlistScope === 'all'
-                  ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <Tv className="mr-1 inline h-3 w-3" />
-              All M3U ({counts.all || '—'})
-            </button>
+          <div className="hidden items-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-0.5 xl:flex">
+            {[
+              { id: 'football' as const, label: `Football (${counts.football || '—'})` },
+              { id: 'sports' as const, label: `Sports (${counts.sports || '—'})` },
+              { id: 'all' as const, label: `All (${counts.all || '—'})` },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onScopeChange(item.id)}
+                className={`rounded px-2.5 py-1 text-[11px] font-semibold transition ${
+                  playlistScope === item.id
+                    ? 'bg-[var(--pill-active-bg)] text-[var(--pill-active-text)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
           </div>
 
           <button
             type="button"
             onClick={onOpenCustomM3u}
-            title="Manage M3U Playlist Source"
-            className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold transition ${
               hasCustomM3u
-                ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200'
-                : 'border-white/10 bg-white/5 text-slate-200 hover:border-emerald-400/40 hover:bg-emerald-500/10'
+                ? 'border-[var(--accent-gold)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]'
+                : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
             }`}
           >
             <ListPlus className="h-3.5 w-3.5" />
@@ -157,9 +139,22 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </span>
           </button>
 
-          <div className="hidden items-center gap-1.5 rounded-xl border border-white/10 bg-[#0B1218] px-2.5 py-1.5 text-xs text-slate-300 sm:flex">
-            <Radio className="h-3.5 w-3.5 text-emerald-400" />
-            <span className="font-mono-num">{clock}</span>
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            title={theme === 'dark' ? 'Switch to Matchday Light' : 'Switch to Broadcast Dark'}
+            aria-label="Toggle color theme"
+            className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1.5 text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+          >
+            {theme === 'dark' ? (
+              <Sun className="h-4 w-4" />
+            ) : (
+              <Moon className="h-4 w-4" />
+            )}
+          </button>
+
+          <div className="hidden border-l border-[var(--border-hairline)] pl-2.5 font-mono-num text-xs text-[var(--text-secondary)] sm:block">
+            {clock}
           </div>
         </div>
       </div>

@@ -10,7 +10,7 @@ import {
   Tv,
 } from 'lucide-react';
 import type { Channel, ChannelsResponse, ProbeResult } from '../types';
-import { ChannelLogo, FootballCrestIcon } from './PitchDecoration';
+import { ChannelLogo } from './PitchDecoration';
 
 interface ChannelDirectoryProps {
   data: ChannelsResponse | null;
@@ -98,65 +98,47 @@ export const ChannelDirectory: React.FC<ChannelDirectoryProps> = ({
   return (
     <section
       id="channel-directory"
-      className="mx-auto max-w-[1440px] scroll-mt-20 space-y-5 px-4 py-8 sm:px-6"
+      className="mx-auto max-w-[1440px] scroll-mt-16 space-y-4 px-4 py-8 sm:px-6"
     >
       {/* Header & Scope Tabs */}
-      <div className="flex flex-col gap-4 border-t border-white/10 pt-7 lg:flex-row lg:items-end lg:justify-between">
+      <div className="flex flex-col gap-3 border-t border-[var(--border-hairline)] pt-7 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-emerald-400">
-            <Tv className="h-3.5 w-3.5" />
-            <span>Live IPTV Channels Directory</span>
+          <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-[var(--text-muted)]">
+            <Tv className="h-3.5 w-3.5 text-[var(--accent-live)]" />
+            <span>Broadcast Guide</span>
           </div>
-          <h2 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-white">
-            Football &amp; Sports Broadcast Channels
+          <h2 className="mt-0.5 font-broadcast text-2xl font-extrabold uppercase tracking-wide text-[var(--text-primary)]">
+            Live TV Channels
           </h2>
-          <p className="mt-0.5 text-xs text-slate-400">
-            Parsed from iptv-org playlist • HTTP streams automatically routed through server HLS proxy
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => onScopeChange('football')}
-            className={`rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-              scope === 'football'
-                ? 'bg-emerald-500 text-slate-950'
-                : 'border border-white/10 bg-[#0B1319] text-slate-300 hover:border-emerald-400/40'
-            }`}
-          >
-            Football Networks ({data?.counts.football ?? '—'})
-          </button>
-          <button
-            type="button"
-            onClick={() => onScopeChange('sports')}
-            className={`rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-              scope === 'sports'
-                ? 'bg-emerald-500 text-slate-950'
-                : 'border border-white/10 bg-[#0B1319] text-slate-300 hover:border-emerald-400/40'
-            }`}
-          >
-            All Sports ({data?.counts.sports ?? '—'})
-          </button>
-          <button
-            type="button"
-            onClick={() => onScopeChange('all')}
-            className={`rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-              scope === 'all'
-                ? 'bg-emerald-500 text-slate-950'
-                : 'border border-white/10 bg-[#0B1319] text-slate-300 hover:border-emerald-400/40'
-            }`}
-          >
-            All Categories ({data?.counts.all ?? '—'})
-          </button>
+          {[
+            { id: 'football' as const, label: `Football (${data?.counts.football ?? '—'})` },
+            { id: 'sports' as const, label: `All Sports (${data?.counts.sports ?? '—'})` },
+            { id: 'all' as const, label: `All Categories (${data?.counts.all ?? '—'})` },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => onScopeChange(tab.id)}
+              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                scope === tab.id
+                  ? 'bg-[var(--pill-active-bg)] text-[var(--pill-active-text)]'
+                  : 'border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
       </div>
 
       {/* Filters Toolbar */}
-      <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-white/10 bg-[#091117]/90 p-3.5">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-400">
-          <Filter className="h-3.5 w-3.5 text-emerald-400" />
-          <span>Filters:</span>
+      <div className="studio-panel flex flex-wrap items-center gap-2.5 rounded-lg p-3">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)]">
+          <Filter className="h-3.5 w-3.5" />
+          <span>Filter:</span>
         </div>
 
         {scope === 'all' && (
@@ -164,7 +146,7 @@ export const ChannelDirectory: React.FC<ChannelDirectoryProps> = ({
             value={selectedCategory}
             onChange={(e) => onCategoryChange(e.target.value)}
             aria-label="Filter by category"
-            className="rounded-xl border border-white/10 bg-[#0E1820] px-3 py-1.5 text-xs font-semibold text-slate-200 outline-none focus:border-emerald-400"
+            className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface-elevated)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] outline-none"
           >
             <option value="All">All Categories</option>
             {(data?.categories ?? []).map((cat) => (
@@ -176,12 +158,12 @@ export const ChannelDirectory: React.FC<ChannelDirectoryProps> = ({
         )}
 
         <div className="flex items-center gap-1.5">
-          <Globe2 className="h-3.5 w-3.5 text-cyan-400" />
+          <Globe2 className="h-3.5 w-3.5 text-[var(--text-muted)]" />
           <select
             value={selectedCountry}
             onChange={(e) => onCountryChange(e.target.value)}
             aria-label="Filter by country"
-            className="rounded-xl border border-white/10 bg-[#0E1820] px-3 py-1.5 text-xs font-semibold text-slate-200 outline-none focus:border-emerald-400"
+            className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface-elevated)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] outline-none"
           >
             <option value="">All Countries</option>
             {(data?.countries ?? []).map((c) => (
@@ -196,7 +178,7 @@ export const ChannelDirectory: React.FC<ChannelDirectoryProps> = ({
           value={selectedQuality}
           onChange={(e) => onQualityChange(e.target.value)}
           aria-label="Filter by quality"
-          className="rounded-xl border border-white/10 bg-[#0E1820] px-3 py-1.5 text-xs font-semibold text-slate-200 outline-none focus:border-emerald-400"
+          className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface-elevated)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] outline-none"
         >
           <option value="">All Qualities</option>
           <option value="4K">4K UHD</option>
@@ -206,22 +188,22 @@ export const ChannelDirectory: React.FC<ChannelDirectoryProps> = ({
           <option value="480P">480p</option>
         </select>
 
-        <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs text-slate-300">
+        <label className="flex cursor-pointer items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)]">
           <input
             type="checkbox"
             checked={hideGeoBlocked}
             onChange={(e) => onHideGeoBlockedChange(e.target.checked)}
-            className="accent-emerald-500"
+            className="accent-[var(--text-primary)]"
           />
           Hide Geo-blocked
         </label>
 
-        <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs text-slate-300">
+        <label className="flex cursor-pointer items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)]">
           <input
             type="checkbox"
             checked={hideNot247}
             onChange={(e) => onHideNot247Change(e.target.checked)}
-            className="accent-emerald-500"
+            className="accent-[var(--text-primary)]"
           />
           24/7 Only
         </label>
@@ -229,49 +211,46 @@ export const ChannelDirectory: React.FC<ChannelDirectoryProps> = ({
         <button
           type="button"
           onClick={() => onFavoritesOnlyChange(!favoritesOnly)}
-          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+          className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold transition ${
             favoritesOnly
-              ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
-              : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-amber-400/35'
+              ? 'border-[var(--accent-gold)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]'
+              : 'border-[var(--border-hairline)] bg-[var(--bg-surface-elevated)] text-[var(--text-secondary)]'
           }`}
         >
           <Star className={`h-3.5 w-3.5 ${favoritesOnly ? 'fill-current' : ''}`} />
           Favorites ({favoriteIds.length})
         </button>
 
-        <span className="ml-auto font-mono-num text-xs text-slate-400">
+        <span className="ml-auto font-mono-num text-xs text-[var(--text-muted)]">
           {data ? `${data.total} channels` : ''}
         </span>
       </div>
 
       {error && (
-        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
+        <div className="rounded-md border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs text-rose-400">
           {error}
         </div>
       )}
 
-      {/* Channel Grid */}
+      {/* EPG Channel Tiles Grid */}
       {loading && !data ? (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
           {Array.from({ length: 12 }).map((_, i) => (
-            <div
-              key={i}
-              className="h-32 animate-pulse rounded-2xl border border-white/10 bg-white/[0.03]"
-            />
+            <div key={i} className="studio-panel h-24 animate-pulse rounded-md" />
           ))}
         </div>
       ) : channels.length === 0 ? (
-        <div className="rounded-2xl border border-white/10 bg-[#091016] p-10 text-center">
-          <FootballCrestIcon className="mx-auto h-10 w-10 text-slate-600" />
-          <p className="mt-2 font-display text-base font-bold text-slate-200">
-            No channels found for your filters
+        <div className="studio-panel rounded-lg p-10 text-center">
+          <Tv className="mx-auto h-8 w-8 text-[var(--text-muted)]" />
+          <p className="mt-2 font-broadcast text-lg font-bold uppercase text-[var(--text-primary)]">
+            No Channels Found
           </p>
-          <p className="mt-1 text-xs text-slate-400">
-            Try clearing the search query or switching to All Sports.
+          <p className="mt-1 text-xs text-[var(--text-muted)]">
+            Try clearing your search query or switching to All Sports.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
           {channels.map((ch) => {
             const isActive = ch.id === activeChannelId;
             const fav = favoriteIds.includes(ch.id);
@@ -289,25 +268,26 @@ export const ChannelDirectory: React.FC<ChannelDirectoryProps> = ({
                     onSelectChannel(ch);
                   }
                 }}
-                className={`pitch-card group flex cursor-pointer flex-col justify-between rounded-2xl p-3.5 transition ${
+                className={`studio-panel group flex cursor-pointer flex-col justify-between rounded-md p-3 transition ${
                   isActive
-                    ? 'border-emerald-400 bg-emerald-500/10 shadow-[0_0_24px_rgba(16,185,129,0.2)]'
-                    : ''
+                    ? 'border-[var(--accent-live)] bg-[var(--accent-live-soft)]'
+                    : 'hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-hover)]'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2.5">
                   <div className="flex min-w-0 items-center gap-3">
-                    <ChannelLogo src={ch.logo} sizeClass="h-11 w-11" />
-
+                    <ChannelLogo
+                      src={ch.logo}
+                      name={ch.cleanName}
+                      sizeClass="h-10 w-10"
+                    />
                     <div className="min-w-0">
-                      <h3 className="truncate font-display text-sm font-bold text-white group-hover:text-emerald-300">
+                      <h3 className="truncate text-sm font-semibold text-[var(--text-primary)]">
                         {ch.cleanName}
                       </h3>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
-                        <span>
-                          {ch.countryFlag || '🌐'} {ch.countryName || 'Global'}
-                        </span>
-                      </div>
+                      <p className="truncate text-[11px] text-[var(--text-muted)]">
+                        {ch.countryFlag || '🌐'} {ch.countryName || 'International'}
+                      </p>
                     </div>
                   </div>
 
@@ -318,48 +298,43 @@ export const ChannelDirectory: React.FC<ChannelDirectoryProps> = ({
                       onToggleFavorite(ch.id);
                     }}
                     aria-label="Favorite channel"
-                    className={`rounded-lg p-1.5 transition ${
+                    className={`rounded p-1 transition ${
                       fav
-                        ? 'text-amber-300'
-                        : 'text-slate-500 opacity-70 hover:text-amber-300 group-hover:opacity-100'
+                        ? 'text-[var(--accent-gold)]'
+                        : 'text-[var(--text-muted)] opacity-0 hover:text-[var(--accent-gold)] group-hover:opacity-100'
                     }`}
                   >
-                    <Star className={`h-4 w-4 ${fav ? 'fill-current' : ''}`} />
+                    <Star className={`h-3.5 w-3.5 ${fav ? 'fill-current' : ''}`} />
                   </button>
                 </div>
 
-                {/* Badges + Watch / Probe row */}
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-2.5">
+                {/* Metadata + Subtle Watch Cue */}
+                <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-2">
                   <div className="flex flex-wrap items-center gap-1">
                     {ch.quality && (
-                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-emerald-300">
+                      <span className="rounded bg-[var(--bg-inset)] px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-[var(--text-secondary)]">
                         {ch.quality}
                       </span>
                     )}
                     {ch.isHttpStream && (
-                      <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-200">
-                        PROXIED
+                      <span className="rounded bg-[var(--bg-inset)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+                        PROXY
                       </span>
                     )}
                     {ch.isGeoBlocked && (
-                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
-                        Geo
-                      </span>
-                    )}
-                    {ch.isNot247 && (
-                      <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
-                        Event
+                      <span className="rounded bg-[var(--bg-inset)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent-gold)]">
+                        GEO
                       </span>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-2">
                     {probe === 'loading' ? (
-                      <span className="text-[10px] text-slate-400">...</span>
+                      <span className="text-[10px] text-[var(--text-muted)]">...</span>
                     ) : probe ? (
                       <span
-                        className={`inline-flex items-center gap-1 text-[10px] font-semibold ${
-                          probe.online ? 'text-emerald-300' : 'text-rose-300'
+                        className={`inline-flex items-center gap-1 font-mono-num text-[10px] font-semibold ${
+                          probe.online ? 'text-emerald-500' : 'text-[var(--accent-live)]'
                         }`}
                       >
                         {probe.online ? (
@@ -378,23 +353,23 @@ export const ChannelDirectory: React.FC<ChannelDirectoryProps> = ({
                       <button
                         type="button"
                         onClick={(e) => handleProbe(e, ch.id)}
-                        title="Test stream connectivity"
-                        className="rounded-lg border border-white/10 p-1 text-slate-400 hover:border-cyan-400/40 hover:text-cyan-200"
+                        title="Check signal"
+                        className="rounded p-1 text-[var(--text-muted)] opacity-60 hover:text-[var(--text-primary)] hover:opacity-100"
                       >
                         <Activity className="h-3 w-3" />
                       </button>
                     )}
 
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                        isActive
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'bg-emerald-500/15 text-emerald-300 group-hover:bg-emerald-500 group-hover:text-slate-950'
-                      }`}
-                    >
-                      <Play className="h-3 w-3 fill-current" />
-                      {isActive ? 'Playing' : 'Watch'}
-                    </span>
+                    {isActive ? (
+                      <span className="inline-flex items-center gap-1 rounded bg-[var(--accent-live)] px-2 py-0.5 font-mono-num text-[10px] font-bold uppercase text-white">
+                        ON AIR
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]">
+                        <Play className="h-3 w-3 fill-current" />
+                        Watch
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -410,18 +385,18 @@ export const ChannelDirectory: React.FC<ChannelDirectoryProps> = ({
             type="button"
             disabled={page <= 1}
             onClick={() => onPageChange(page - 1)}
-            className="rounded-xl border border-white/10 bg-[#0B1319] px-3.5 py-1.5 text-xs font-semibold text-slate-200 disabled:opacity-40"
+            className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] disabled:opacity-40"
           >
             Previous
           </button>
-          <span className="font-mono-num text-xs text-slate-400">
+          <span className="font-mono-num text-xs text-[var(--text-muted)]">
             Page {page} of {totalPages}
           </span>
           <button
             type="button"
             disabled={page >= totalPages}
             onClick={() => onPageChange(page + 1)}
-            className="rounded-xl border border-white/10 bg-[#0B1319] px-3.5 py-1.5 text-xs font-semibold text-slate-200 disabled:opacity-40"
+            className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] disabled:opacity-40"
           >
             Next
           </button>
