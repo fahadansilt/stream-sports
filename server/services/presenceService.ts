@@ -1,6 +1,9 @@
 import type { Response } from 'express';
 import type { PresenceSnapshot } from '../../shared/types.js';
-import { registerPresenceViewerProvider } from './healthMonitor.js';
+import {
+  onHealthRevisionChange,
+  registerPresenceViewerProvider,
+} from './healthMonitor.js';
 
 interface SessionState {
   channelId: string | null;
@@ -12,8 +15,8 @@ interface SseClient {
   res: Response;
 }
 
-const SESSION_TTL_MS = 45000;
-const HEARTBEAT_MS = 20000;
+const SESSION_TTL_MS = 25000;
+const HEARTBEAT_MS = 10000;
 
 export class PresenceTracker {
   private readonly sessions = new Map<string, SessionState>();
@@ -22,7 +25,10 @@ export class PresenceTracker {
 
   constructor() {
     this.heartbeatTimer = setInterval(() => {
-      this.pruneStaleSessions();
+      const pruned = this.pruneStaleSessions();
+      if (pruned) {
+        this.broadcast();
+      }
       for (const client of this.sseClients) {
         try {
           client.res.write(': ping\n\n');
@@ -78,9 +84,9 @@ export class PresenceTracker {
     return count;
   }
 
-  broadcast(): void {
+  private broadcastEvent(eventName: string, data: unknown): void {
     if (this.sseClients.size === 0) return;
-    const payload = `event: presence\ndata: ${JSON.stringify(this.getSnapshot())}\n\n`;
+    const payload = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const client of this.sseClients) {
       try {
         client.res.write(payload);
@@ -88,6 +94,15 @@ export class PresenceTracker {
         this.sseClients.delete(client);
       }
     }
+  }
+
+  broadcast(): void {
+    if (this.sseClients.size === 0) return;
+    this.broadcastEvent('presence', this.getSnapshot());
+  }
+
+  broadcastCatalogRefresh(revision: number): void {
+    this.broadcastEvent('catalog-refresh', { revision });
   }
 
   registerClient(sessionId: string, channelId: string | null, res: Response): void {
@@ -99,15 +114,15 @@ export class PresenceTracker {
     res.flushHeaders?.();
 
     const prev = this.sessions.get(sessionId);
+    const cleanChannelId = channelId?.trim() || prev?.channelId || null;
     this.sessions.set(sessionId, {
-      channelId: channelId ?? prev?.channelId ?? null,
+      channelId: cleanChannelId,
       lastSeenAt: Date.now(),
     });
 
     const entry: SseClient = { sessionId, res };
     this.sseClients.add(entry);
 
-    // Push immediate snapshot to everyone including the newly joined tab
     this.broadcast();
 
     res.on('close', () => {
@@ -151,3 +166,6 @@ export const presenceTracker = new PresenceTracker();
 registerPresenceViewerProvider((channelId) =>
   presenceTracker.getChannelViewerCount(channelId)
 );
+onHealthRevisionChange((revision) => {
+  presenceTracker.broadcastCatalogRefresh(revision);
+});

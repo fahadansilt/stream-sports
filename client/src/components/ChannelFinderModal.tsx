@@ -9,19 +9,21 @@ import {
   Tv,
   X,
 } from 'lucide-react';
-import type { Channel, FootballMatch, ProbeResult } from '../types';
+import type { Channel, FootballMatch, PresenceSnapshot, ProbeResult } from '../types';
 import { ChannelLogo } from './PitchDecoration';
 
 interface ChannelFinderModalProps {
   match: FootballMatch | null;
   onClose: () => void;
   onPlayChannel: (channel: Channel, matchContext?: FootballMatch) => void;
+  presence?: PresenceSnapshot;
 }
 
 export const ChannelFinderModal: React.FC<ChannelFinderModalProps> = ({
   match,
   onClose,
   onPlayChannel,
+  presence,
 }) => {
   const [probes, setProbes] = useState<Record<string, ProbeResult | 'loading'>>({});
 
@@ -54,6 +56,10 @@ export const ChannelFinderModal: React.FC<ChannelFinderModalProps> = ({
 
   const renderChannelRow = (ch: Channel) => {
     const probe = probes[ch.id];
+    const viewers = Math.max(
+      ch.health?.activeViewers ?? 0,
+      presence?.byChannel[ch.id] ?? 0
+    );
     return (
       <div
         key={ch.id}
@@ -75,6 +81,11 @@ export const ChannelFinderModal: React.FC<ChannelFinderModalProps> = ({
               {ch.isGeoBlocked && (
                 <span className="rounded bg-[var(--bg-inset)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent-gold)]">
                   Geo-blocked
+                </span>
+              )}
+              {viewers >= 1 && (
+                <span className="rounded bg-[var(--bg-inset)] px-1.5 py-0.5 font-mono-num text-[10px] font-semibold text-emerald-500">
+                  {viewers} live
                 </span>
               )}
             </div>

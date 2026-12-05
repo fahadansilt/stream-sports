@@ -67,6 +67,16 @@ apiRouter.post('/presence/watch', (req, res) => {
   res.json(snapshot);
 });
 
+apiRouter.post('/presence/leave', (req, res) => {
+  const queryId = typeof req.query.clientId === 'string' ? req.query.clientId.trim() : '';
+  const bodyId = typeof req.body?.clientId === 'string' ? req.body.clientId.trim() : '';
+  const clientId = (bodyId || queryId).slice(0, 64);
+  if (clientId) {
+    presenceTracker.removeSession(clientId);
+  }
+  res.status(204).end();
+});
+
 apiRouter.get('/channels', async (req, res) => {
   try {
     const scope = typeof req.query.scope === 'string' ? req.query.scope : 'football';

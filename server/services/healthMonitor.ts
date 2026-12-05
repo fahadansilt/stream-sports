@@ -6,10 +6,40 @@ export type ChannelSortMode = 'availability' | 'quality' | 'name';
 
 const healthMap = new Map<string, ChannelHealth>();
 const viewerActivity = new Map<string, Map<string, number>>();
+const revisionListeners = new Set<(revision: number) => void>();
 let externalViewerCountProvider: ((channelId: string) => number) | null = null;
 let sweepInFlight: Promise<void> | null = null;
 let lastSweepAt = 0;
 let isSweeping = false;
+let healthRevision = 0;
+
+export function getHealthRevision(): number {
+  return healthRevision;
+}
+
+export function onHealthRevisionChange(
+  listener: (revision: number) => void
+): () => void {
+  revisionListeners.add(listener);
+  return () => {
+    revisionListeners.delete(listener);
+  };
+}
+
+function commitHealthBatch(entries: Array<[string, ChannelHealth]>): void {
+  if (!entries.length) return;
+  for (const [channelId, health] of entries) {
+    setChannelHealth(channelId, health);
+  }
+  healthRevision++;
+  for (const listener of revisionListeners) {
+    try {
+      listener(healthRevision);
+    } catch {
+      // ignore listener failures
+    }
+  }
+}
 
 const VIEWER_WINDOW_MS = 20000;
 
@@ -145,14 +175,20 @@ export function setChannelHealth(channelId: string, health: ChannelHealth): void
 
 export function recordHealthObservation(
   channel: Channel,
-  input: { online: boolean; latencyMs: number | null; reason?: string }
+  input: { online: boolean; latencyMs: number | null; reason?: string },
+  record = true
 ): ChannelHealth {
   const health = computeChannelHealth(channel, input);
-  setChannelHealth(channel.id, health);
+  if (record) {
+    setChannelHealth(channel.id, health);
+  }
   return health;
 }
 
-export async function probeChannelHealth(channel: Channel): Promise<ChannelHealth> {
+export async function probeChannelHealth(
+  channel: Channel,
+  record = true
+): Promise<ChannelHealth> {
   const start = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.healthProbeTimeoutMs);
@@ -169,11 +205,15 @@ export async function probeChannelHealth(channel: Channel): Promise<ChannelHealt
 
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);
-      return recordHealthObservation(channel, {
-        online: false,
-        latencyMs,
-        reason: `HTTP ${response.status}`,
-      });
+      return recordHealthObservation(
+        channel,
+        {
+          online: false,
+          latencyMs,
+          reason: `HTTP ${response.status}`,
+        },
+        record
+      );
     }
 
     const ct = (response.headers.get('content-type') ?? '').toLowerCase();
@@ -196,23 +236,35 @@ export async function probeChannelHealth(channel: Channel): Promise<ChannelHealt
     }
 
     if (looksPlaylist && firstChunk.trim().length > 0 && !firstChunk.trimStart().startsWith('#EXTM3U')) {
-      return recordHealthObservation(channel, {
-        online: false,
-        latencyMs,
-        reason: 'Invalid M3U8 manifest',
-      });
+      return recordHealthObservation(
+        channel,
+        {
+          online: false,
+          latencyMs,
+          reason: 'Invalid M3U8 manifest',
+        },
+        record
+      );
     }
 
-    return recordHealthObservation(channel, {
-      online: true,
-      latencyMs,
-    });
+    return recordHealthObservation(
+      channel,
+      {
+        online: true,
+        latencyMs,
+      },
+      record
+    );
   } catch (err) {
-    return recordHealthObservation(channel, {
-      online: false,
-      latencyMs: Date.now() - start,
-      reason: err instanceof Error ? err.message : 'Timeout',
-    });
+    return recordHealthObservation(
+      channel,
+      {
+        online: false,
+        latencyMs: Date.now() - start,
+        reason: err instanceof Error ? err.message : 'Timeout',
+      },
+      record
+    );
   } finally {
     clearTimeout(timer);
   }
@@ -220,21 +272,30 @@ export async function probeChannelHealth(channel: Channel): Promise<ChannelHealt
 
 export async function sweepChannels(
   channels: Channel[],
-  concurrency = 6
+  concurrency = 6,
+  deferCommit = false
 ): Promise<void> {
   if (!channels.length) return;
   let index = 0;
   const workerCount = Math.min(concurrency, channels.length);
+  const staged: Array<[string, ChannelHealth]> = [];
 
   const workers = Array.from({ length: workerCount }, async () => {
     while (index < channels.length) {
       const current = channels[index++];
       if (!current) break;
-      await probeChannelHealth(current).catch(() => undefined);
+      const health = await probeChannelHealth(current, !deferCommit).catch(() => null);
+      if (deferCommit && health) {
+        staged.push([current.id, health]);
+      }
     }
   });
 
   await Promise.all(workers);
+
+  if (deferCommit) {
+    commitHealthBatch(staged);
+  }
 }
 
 export async function ensureFootballSweep(
@@ -253,7 +314,7 @@ export async function ensureFootballSweep(
   if (!targets.length) return;
 
   isSweeping = true;
-  sweepInFlight = sweepChannels(targets, 6)
+  sweepInFlight = sweepChannels(targets, 10, true)
     .then(() => {
       lastSweepAt = Date.now();
     })
@@ -356,7 +417,9 @@ export function summarizeHealth(channels: Channel[]): {
 export function resetHealthMonitorForTest(): void {
   healthMap.clear();
   viewerActivity.clear();
+  revisionListeners.clear();
   lastSweepAt = 0;
   isSweeping = false;
   sweepInFlight = null;
+  healthRevision = 0;
 }

@@ -55,5 +55,12 @@ describe('PresenceTracker', () => {
     assert.equal(snap.totalUsers, 2);
     assert.equal(snap.totalWatching, 2);
     assert.equal(snap.byChannel['ch-a'], 2);
+
+    // explicit leave beacon removes session immediately
+    tracker.removeSession('tab-3');
+    snap = tracker.getSnapshot();
+    assert.equal(snap.totalUsers, 1);
+    assert.equal(snap.totalWatching, 1);
+    assert.equal(snap.byChannel['ch-a'], 1);
   });
 });

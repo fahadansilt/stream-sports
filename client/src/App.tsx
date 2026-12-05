@@ -39,11 +39,11 @@ export const App: React.FC = () => {
   const [page, setPage] = useState(1);
 
   const [activeChannel, setActiveChannel] = useState<Channel | null>(null);
-  const [activeMatchContext, setActiveMatchContext] = useState<FootballMatch | null>(null);
-  const [telecasterModalMatch, setTelecasterModalMatch] = useState<FootballMatch | null>(null);
+  const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
+  const [telecasterModalMatchId, setTelecasterModalMatchId] = useState<string | null>(null);
+  const [defaultFootballChannels, setDefaultFootballChannels] = useState<Channel[]>([]);
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [headerMinimized, setHeaderMinimized] = useState(false);
-  const presence = usePresence(activeChannel?.id ?? null);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -94,7 +94,19 @@ export const App: React.FC = () => {
       const res = await fetch(`/api/channels?${params.toString()}`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to load channels');
-      setChannelsData(data as ChannelsResponse);
+      const typed = data as ChannelsResponse;
+      setChannelsData(typed);
+      if (
+        scope === 'football' &&
+        page === 1 &&
+        !debouncedQuery &&
+        !selectedCountry &&
+        !selectedQuality &&
+        !hideGeoBlocked &&
+        !hideNot247
+      ) {
+        setDefaultFootballChannels(typed.channels.filter((c) => !c.isGeoBlocked).slice(0, 12));
+      }
     } catch (err) {
       setChannelsError(
         err instanceof Error ? err.message : 'Unable to load IPTV channels'
@@ -115,6 +127,13 @@ export const App: React.FC = () => {
     page,
   ]);
 
+  const handleCatalogRefresh = useCallback(() => {
+    void fetchChannels();
+    void fetchMatches();
+  }, [fetchChannels, fetchMatches]);
+
+  const presence = usePresence(activeChannel?.id ?? null, handleCatalogRefresh);
+
   useEffect(() => {
     void fetchMatches();
     const interval = setInterval(() => void fetchMatches(), 60 * 1000);
@@ -125,14 +144,15 @@ export const App: React.FC = () => {
     void fetchChannels();
   }, [fetchChannels]);
 
-  // Refresh channel scores shortly after an active background health sweep starts
+  // Fallback refresh while background health sweep is active
   useEffect(() => {
     if (!channelsData?.healthSummary?.sweeping) return;
     const t = setTimeout(() => {
       void fetchChannels();
-    }, 6500);
+      void fetchMatches();
+    }, 5000);
     return () => clearTimeout(t);
-  }, [channelsData?.healthSummary?.sweeping, fetchChannels]);
+  }, [channelsData?.healthSummary?.sweeping, fetchChannels, fetchMatches]);
 
   const handleRecheckHealth = useCallback(async () => {
     try {
@@ -153,7 +173,7 @@ export const App: React.FC = () => {
   const handlePlayChannel = useCallback(
     (channel: Channel, matchCtx?: FootballMatch) => {
       setActiveChannel(channel);
-      setActiveMatchContext(matchCtx ?? null);
+      setActiveMatchId(matchCtx?.id ?? null);
       requestAnimationFrame(() => {
         document
           .getElementById('stadium-theater')
@@ -165,9 +185,22 @@ export const App: React.FC = () => {
 
   const handleClosePlayer = useCallback(() => {
     setActiveChannel(null);
-    setActiveMatchContext(null);
+    setActiveMatchId(null);
     setHeaderMinimized(false);
   }, []);
+
+  const activeMatchContext = useMemo(
+    () => (activeMatchId ? matchesData?.matches.find((m) => m.id === activeMatchId) ?? null : null),
+    [activeMatchId, matchesData]
+  );
+
+  const telecasterModalMatch = useMemo(
+    () =>
+      telecasterModalMatchId
+        ? matchesData?.matches.find((m) => m.id === telecasterModalMatchId) ?? null
+        : null,
+    [telecasterModalMatchId, matchesData]
+  );
 
   const liveMatches = useMemo(
     () => (matchesData?.matches ?? []).filter((m) => m.status === 'live'),
@@ -176,8 +209,10 @@ export const App: React.FC = () => {
 
   const backupChannels = useMemo(
     () =>
-      (channelsData?.channels ?? []).filter((c) => !c.isGeoBlocked).slice(0, 10),
-    [channelsData]
+      defaultFootballChannels.length
+        ? defaultFootballChannels
+        : (channelsData?.channels ?? []).filter((c) => !c.isGeoBlocked).slice(0, 10),
+    [defaultFootballChannels, channelsData]
   );
 
   return (
@@ -210,7 +245,7 @@ export const App: React.FC = () => {
       {!(Boolean(activeChannel) && headerMinimized) && (
         <ScoreTicker
           matches={matchesData?.matches ?? []}
-          onSelectMatch={(m) => setTelecasterModalMatch(m)}
+          onSelectMatch={(m) => setTelecasterModalMatchId(m.id)}
         />
       )}
 
@@ -224,7 +259,7 @@ export const App: React.FC = () => {
           onToggleFavorite={toggleFavorite}
           onSelectChannel={handlePlayChannel}
           onClosePlayer={handleClosePlayer}
-          onOpenMatchTelecasters={(m) => setTelecasterModalMatch(m)}
+          onOpenMatchTelecasters={(m) => setTelecasterModalMatchId(m.id)}
           headerMinimized={headerMinimized}
           onToggleHeaderMinimized={() => setHeaderMinimized((v) => !v)}
           presence={presence}
@@ -240,7 +275,7 @@ export const App: React.FC = () => {
           onLeagueChange={setSelectedLeague}
           onRefresh={() => void fetchMatches(true)}
           onPlayChannel={handlePlayChannel}
-          onOpenTelecasters={(m) => setTelecasterModalMatch(m)}
+          onOpenTelecasters={(m) => setTelecasterModalMatchId(m.id)}
           presence={presence}
         />
 
@@ -302,8 +337,9 @@ export const App: React.FC = () => {
 
       <ChannelFinderModal
         match={telecasterModalMatch}
-        onClose={() => setTelecasterModalMatch(null)}
+        onClose={() => setTelecasterModalMatchId(null)}
         onPlayChannel={handlePlayChannel}
+        presence={presence}
       />
 
       <CustomPlaylistModal

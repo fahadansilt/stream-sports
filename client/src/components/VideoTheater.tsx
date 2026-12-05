@@ -69,6 +69,8 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
   const [useProxy, setUseProxy] = useState(true);
   const [theaterMode, setTheaterMode] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isCssFullscreen, setIsCssFullscreen] = useState(false);
+  const effectiveFullscreen = isFullscreen || isCssFullscreen;
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [volume, setVolume] = useState(0.85);
@@ -116,9 +118,12 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
 
   useEffect(() => {
     const onFsChange = () => {
-      const active = Boolean(document.fullscreenElement);
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      const active = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
       setIsFullscreen(active);
-      if (!active) {
+      if (active) {
+        setIsCssFullscreen(false);
+      } else {
         try {
           (screen.orientation as unknown as { unlock?: () => void })?.unlock?.();
         } catch {
@@ -127,12 +132,19 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
       }
     };
     document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+    };
   }, []);
 
   // Enforce Server Proxy as default and disable captions whenever switching channels
   useEffect(() => {
-    if (!channel) return;
+    if (!channel) {
+      setIsCssFullscreen(false);
+      return;
+    }
     setUseProxy(true);
     setCaptionsEnabled(false);
     setSettingsOpen(false);
@@ -338,12 +350,47 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
   );
 
   const handleFullscreen = useCallback(async () => {
-    const el = containerRef.current;
+    const el = containerRef.current as
+      | (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | void })
+      | null;
     if (!el) return;
-    if (document.fullscreenElement) {
-      await document.exitFullscreen().catch(() => undefined);
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+
+    if (doc.fullscreenElement || doc.webkitFullscreenElement) {
+      if (doc.exitFullscreen) {
+        await doc.exitFullscreen().catch(() => undefined);
+      } else {
+        await Promise.resolve(doc.webkitExitFullscreen?.()).catch(() => undefined);
+      }
+      setIsCssFullscreen(false);
+    } else if (isCssFullscreen) {
+      setIsCssFullscreen(false);
+      try {
+        (screen.orientation as unknown as { unlock?: () => void })?.unlock?.();
+      } catch {
+        // ignore orientation unlock errors
+      }
     } else {
-      await el.requestFullscreen().catch(() => undefined);
+      let nativeEntered = false;
+      try {
+        if (typeof el.requestFullscreen === 'function') {
+          await el.requestFullscreen();
+          nativeEntered = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+        } else if (typeof el.webkitRequestFullscreen === 'function') {
+          await Promise.resolve(el.webkitRequestFullscreen());
+          nativeEntered = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+        }
+      } catch {
+        nativeEntered = false;
+      }
+
+      if (!nativeEntered) {
+        setIsCssFullscreen(true);
+      }
+
       try {
         await (
           screen.orientation as unknown as { lock?: (o: string) => Promise<void> }
@@ -353,7 +400,7 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
       }
     }
     revealControls();
-  }, [revealControls]);
+  }, [isCssFullscreen, revealControls]);
 
   // Keyboard shortcuts when video theater is open
   useEffect(() => {
@@ -361,7 +408,9 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (e.key === ' ' || e.key.toLowerCase() === 'k') {
+      if (e.key === 'Escape' && isCssFullscreen) {
+        setIsCssFullscreen(false);
+      } else if (e.key === ' ' || e.key.toLowerCase() === 'k') {
         e.preventDefault();
         togglePlay();
       } else if (e.key.toLowerCase() === 'm') {
@@ -374,7 +423,7 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [channel, togglePlay, toggleMute, handleFullscreen]);
+  }, [channel, isCssFullscreen, togglePlay, toggleMute, handleFullscreen]);
 
   // On-demand render: eliminate giant black placeholder box until user picks a channel
   if (!channel) return null;
@@ -457,7 +506,7 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
     <section
       id="stadium-theater"
       className={`mx-auto max-w-[1440px] px-2 pt-2 sm:px-6 sm:pt-4 ${
-        headerMinimized ? 'scroll-mt-11' : 'scroll-mt-28 md:scroll-mt-16'
+        headerMinimized ? 'scroll-mt-11' : 'scroll-mt-32 md:scroll-mt-16'
       }`}
     >
       <div
@@ -468,16 +517,19 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
         {/* Broadcast Monitor Frame */}
         <div
           ref={containerRef}
-          className={`studio-panel flex flex-col overflow-hidden rounded-lg shadow-2xl ${
-            isFullscreen
-              ? 'h-full w-full rounded-none border-0'
-              : theaterMode
-                ? 'col-span-1'
-                : 'lg:col-span-8 xl:col-span-9'
+          className={`flex flex-col overflow-hidden ${
+            isCssFullscreen && !isFullscreen
+              ? 'fixed inset-0 z-[100] h-[100dvh] w-[100vw] bg-black'
+              : isFullscreen
+                ? 'h-full w-full bg-black'
+                : theaterMode
+                  ? 'studio-panel col-span-1 rounded-lg shadow-2xl'
+                  : 'studio-panel rounded-lg shadow-2xl lg:col-span-8 xl:col-span-9'
           }`}
         >
-          {/* Compact Top Broadcast Chyron */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-elevated)] px-3 py-1.5 sm:px-4 sm:py-2">
+          {/* Compact Top Broadcast Chyron (omitted in fullscreen for unobstructed viewing) */}
+          {!effectiveFullscreen && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-elevated)] px-3 py-1.5 sm:px-4 sm:py-2">
             <div className="flex min-w-0 items-center gap-2.5">
               <ChannelLogo
                 src={channel.logo}
@@ -585,6 +637,7 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
               </button>
             </div>
           </div>
+          )}
 
           {/* 16:9 Broadcast Video Canvas with Floating Glass Controllers */}
           <div
@@ -595,14 +648,14 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
             onTouchStart={() => {
               lastTouchRef.current = Date.now();
             }}
-            className={`relative aspect-video w-full select-none overflow-hidden bg-black ${
-              isFullscreen
-                ? 'flex-1 max-h-none'
+            className={`relative w-full select-none overflow-hidden bg-black ${
+              effectiveFullscreen
+                ? 'h-full flex-1 max-h-none'
                 : theaterMode
-                  ? 'max-h-[82dvh]'
+                  ? 'aspect-video max-h-[82dvh]'
                   : headerMinimized
-                    ? 'max-h-[min(78dvh,calc(100dvh-106px))]'
-                    : 'max-h-[min(72dvh,calc(100dvh-166px))]'
+                    ? 'aspect-video max-h-[min(78dvh,calc(100dvh-106px))]'
+                    : 'aspect-video max-h-[min(72dvh,calc(100dvh-166px))]'
             }`}
           >
             <video
@@ -934,11 +987,11 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleFullscreen()}
-                      title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-                      aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                      title={effectiveFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                      aria-label={effectiveFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
                       className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/25"
                     >
-                      {isFullscreen ? (
+                      {effectiveFullscreen ? (
                         <Minimize className="h-4 w-4" />
                       ) : (
                         <Maximize className="h-4 w-4" />
@@ -952,17 +1005,64 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
         </div>
 
         {/* Right-Hand Broadcast Zapper Rail */}
-        {!theaterMode && !isFullscreen && (
+        {!theaterMode && !effectiveFullscreen && (
           <aside className="studio-panel flex flex-col rounded-lg lg:col-span-4 xl:col-span-3">
             <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface-elevated)] px-3.5 py-2.5">
               <span className="font-broadcast text-sm font-bold uppercase tracking-wider text-[var(--text-primary)]">
-                Switch Feed
+                {matchContext ? 'Match Channels' : 'Switch Feed'}
               </span>
-              <span className="text-[11px] text-[var(--text-muted)]">Channel Desk</span>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                {matchContext
+                  ? `${matchContext.homeTeam.shortName} vs ${matchContext.awayTeam.shortName}`
+                  : 'Channel Desk'}
+              </span>
             </div>
 
             <div className="flex-1 divide-y divide-[var(--border-hairline)] overflow-y-auto">
-              {liveMatches.slice(0, 2).map((m) => (
+              {matchContext && matchContext.suggestedChannels.length > 0 && (
+                <div className="divide-y divide-[var(--border-hairline)]">
+                  {matchContext.suggestedChannels.map((ch) => {
+                    const active = ch.id === channel.id;
+                    const viewers = Math.max(
+                      ch.health?.activeViewers ?? 0,
+                      presence.byChannel[ch.id] ?? 0
+                    );
+                    return (
+                      <button
+                        key={ch.id}
+                        type="button"
+                        onClick={() => onSelectChannel(ch, matchContext)}
+                        className={`flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition ${
+                          active
+                            ? 'bg-[var(--accent-live-soft)] text-[var(--text-primary)]'
+                            : 'hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          {active && (
+                            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-live)]" />
+                          )}
+                          <span className="text-xs">{ch.countryFlag || '⚽'}</span>
+                          <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                            {ch.cleanName}
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5 font-mono-num text-[10px]">
+                          {viewers >= 1 && (
+                            <span className="text-emerald-500">{viewers}</span>
+                          )}
+                          <span className="text-[var(--text-muted)]">
+                            {ch.quality || 'LIVE'}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {!matchContext &&
+                liveMatches.slice(0, 2).map((m) => (
                 <div key={m.id} className="p-3">
                   <div className="flex items-center justify-between text-[10px] font-bold uppercase">
                     <span className="truncate text-[var(--text-secondary)]">
@@ -1002,34 +1102,44 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
                 </div>
               ))}
 
-              {backupChannels.slice(0, 8).map((ch) => {
-                const active = ch.id === channel.id;
-                return (
-                  <button
-                    key={ch.id}
-                    type="button"
-                    onClick={() => onSelectChannel(ch)}
-                    className={`flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition ${
-                      active
-                        ? 'bg-[var(--accent-live-soft)] text-[var(--text-primary)]'
-                        : 'hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      {active && (
-                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-live)]" />
-                      )}
-                      <span className="text-xs">{ch.countryFlag || '⚽'}</span>
-                      <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
-                        {ch.cleanName}
-                      </span>
-                    </div>
-                    <span className="shrink-0 font-mono-num text-[10px] text-[var(--text-muted)]">
-                      {ch.quality || 'LIVE'}
-                    </span>
-                  </button>
-                );
-              })}
+              {!matchContext &&
+                backupChannels.slice(0, 8).map((ch) => {
+                  const active = ch.id === channel.id;
+                  const viewers = Math.max(
+                    ch.health?.activeViewers ?? 0,
+                    presence.byChannel[ch.id] ?? 0
+                  );
+                  return (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => onSelectChannel(ch)}
+                      className={`flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition ${
+                        active
+                          ? 'bg-[var(--accent-live-soft)] text-[var(--text-primary)]'
+                          : 'hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        {active && (
+                          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-live)]" />
+                        )}
+                        <span className="text-xs">{ch.countryFlag || '⚽'}</span>
+                        <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                          {ch.cleanName}
+                        </span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5 font-mono-num text-[10px]">
+                        {viewers >= 1 && (
+                          <span className="text-emerald-500">{viewers}</span>
+                        )}
+                        <span className="text-[var(--text-muted)]">
+                          {ch.quality || 'LIVE'}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
             </div>
           </aside>
         )}
