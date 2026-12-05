@@ -1,0 +1,198 @@
+import { Router } from 'express';
+import type { ChannelsResponse } from '../../shared/types.js';
+import { getFootballMatches } from '../services/matchesService.js';
+import { getPlaylist } from '../services/m3uParser.js';
+import { probeChannelStream } from '../services/probeService.js';
+import {
+  handleAssetProxy,
+  handleChannelPlaylistProxy,
+} from '../services/streamProxy.js';
+import { SsrfError } from '../utils/ssrfGuard.js';
+
+export const apiRouter = Router();
+
+apiRouter.get('/health', (_req, res) => {
+  res.json({
+    ok: true,
+    uptimeSeconds: Math.round(process.uptime()),
+    timestamp: new Date().toISOString(),
+  });
+});
+
+apiRouter.get('/channels', async (req, res) => {
+  try {
+    const scope = typeof req.query.scope === 'string' ? req.query.scope : 'football';
+    const category =
+      typeof req.query.category === 'string' ? req.query.category.trim() : '';
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+    const country =
+      typeof req.query.country === 'string' ? req.query.country.trim().toLowerCase() : '';
+    const quality =
+      typeof req.query.quality === 'string' ? req.query.quality.trim().toUpperCase() : '';
+    const hideGeoBlocked = req.query.hideGeoBlocked === 'true';
+    const hideNot247 = req.query.hideNot247 === 'true';
+    const sourceUrl =
+      typeof req.query.sourceUrl === 'string' ? req.query.sourceUrl.trim() : undefined;
+    const page = Math.max(1, Number(req.query.page ?? 1) || 1);
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit ?? 60) || 60));
+
+    const playlist = await getPlaylist(sourceUrl || undefined);
+
+    let scoped = playlist.channels;
+    if (category && category.toLowerCase() !== 'all') {
+      const catLower = category.toLowerCase();
+      scoped = scoped.filter((ch) =>
+        ch.categories.some((c) => c.toLowerCase() === catLower)
+      );
+    } else if (scope === 'football') {
+      scoped = scoped.filter((ch) => ch.isFootballFocused);
+    } else if (scope === 'sports') {
+      scoped = scoped.filter((ch) =>
+        ch.categories.some((c) => c.toLowerCase() === 'sports')
+      );
+    }
+
+    // Build dynamic country facets for the current scope before applying user filters
+    const countryFacetsMap = new Map<
+      string,
+      { code: string; name: string; flag: string; count: number }
+    >();
+    for (const ch of scoped) {
+      if (!ch.countryCode) continue;
+      const existing = countryFacetsMap.get(ch.countryCode);
+      if (existing) {
+        existing.count++;
+      } else {
+        countryFacetsMap.set(ch.countryCode, {
+          code: ch.countryCode,
+          name: ch.countryName ?? ch.countryCode.toUpperCase(),
+          flag: ch.countryFlag ?? '🌐',
+          count: 1,
+        });
+      }
+    }
+
+    let filtered = scoped;
+    if (q) {
+      filtered = filtered.filter(
+        (ch) =>
+          ch.cleanName.toLowerCase().includes(q) ||
+          ch.name.toLowerCase().includes(q) ||
+          (ch.countryName?.toLowerCase().includes(q) ?? false) ||
+          ch.tvgId.toLowerCase().includes(q)
+      );
+    }
+    if (country) {
+      filtered = filtered.filter((ch) => ch.countryCode === country);
+    }
+    if (quality) {
+      filtered = filtered.filter((ch) => (ch.quality ?? '').toUpperCase() === quality);
+    }
+    if (hideGeoBlocked) {
+      filtered = filtered.filter((ch) => !ch.isGeoBlocked);
+    }
+    if (hideNot247) {
+      filtered = filtered.filter((ch) => !ch.isNot247);
+    }
+
+    const total = filtered.length;
+    const start = (page - 1) * limit;
+    const paginated = filtered.slice(start, start + limit);
+
+    const body: ChannelsResponse = {
+      channels: paginated,
+      total,
+      page,
+      limit,
+      categories: playlist.categories,
+      countries: [...countryFacetsMap.values()].sort((a, b) => b.count - a.count),
+      counts: playlist.counts,
+      fetchedAt: playlist.fetchedAt,
+    };
+
+    res.json(body);
+  } catch (err) {
+    if (err instanceof SsrfError) {
+      res.status(403).json({ error: err.message });
+      return;
+    }
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'Unable to load playlist channels',
+    });
+  }
+});
+
+apiRouter.get('/channels/:id/probe', async (req, res) => {
+  try {
+    const result = await probeChannelStream(req.params.id);
+    if (!result) {
+      res.status(404).json({ error: 'Channel not found' });
+      return;
+    }
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to probe stream',
+    });
+  }
+});
+
+apiRouter.post('/sources/preview', async (req, res) => {
+  try {
+    const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    if (!url) {
+      res.status(400).json({ error: 'Playlist URL is required' });
+      return;
+    }
+    const playlist = await getPlaylist(url);
+    if (playlist.channels.length === 0) {
+      res.status(422).json({ error: 'No valid HTTP/HTTPS streams found in that M3U playlist' });
+      return;
+    }
+    res.json({
+      ok: true,
+      url,
+      counts: playlist.counts,
+      categories: playlist.categories.slice(0, 15),
+    });
+  } catch (err) {
+    if (err instanceof SsrfError) {
+      res.status(403).json({ error: err.message });
+      return;
+    }
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to load custom M3U URL',
+    });
+  }
+});
+
+apiRouter.get('/matches', async (req, res) => {
+  try {
+    const league =
+      typeof req.query.league === 'string' ? req.query.league.trim() : '';
+    const status =
+      typeof req.query.status === 'string' ? req.query.status.trim() : 'all';
+    const forceRefresh = req.query.refresh === 'true';
+
+    const data = await getFootballMatches(forceRefresh);
+    let matches = data.matches;
+    if (league && league !== 'all') {
+      matches = matches.filter((m) => m.leagueCode === league);
+    }
+    if (status === 'live' || status === 'upcoming' || status === 'finished') {
+      matches = matches.filter((m) => m.status === status);
+    }
+
+    res.json({
+      ...data,
+      matches,
+    });
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'Failed to load football fixtures',
+    });
+  }
+});
+
+apiRouter.get('/stream/channel/:channelId/playlist.m3u8', handleChannelPlaylistProxy);
+apiRouter.get('/stream/asset', handleAssetProxy);

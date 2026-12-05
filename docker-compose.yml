@@ -1,0 +1,15 @@
+services:
+  pitchcast:
+    build: .
+    container_name: pitchcast-football
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOST: 0.0.0.0
+      DEFAULT_M3U_URL: ${DEFAULT_M3U_URL:-https://iptv-org.github.io/iptv/index.m3u}
+      ALLOW_CUSTOM_M3U: ${ALLOW_CUSTOM_M3U:-true}
+      PROXY_HMAC_SECRET: ${PROXY_HMAC_SECRET:-change-me-to-a-long-random-secret}
+      M3U_CACHE_TTL_MS: ${M3U_CACHE_TTL_MS:-1800000}

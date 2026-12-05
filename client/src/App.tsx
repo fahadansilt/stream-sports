@@ -1,0 +1,265 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ChannelDirectory } from './components/ChannelDirectory';
+import { ChannelFinderModal } from './components/ChannelFinderModal';
+import { CustomPlaylistModal } from './components/CustomPlaylistModal';
+import { HeaderBar } from './components/HeaderBar';
+import { MatchCenter } from './components/MatchCenter';
+import { VideoTheater } from './components/VideoTheater';
+import { useCustomM3uStorage, useFavorites } from './hooks/useFavorites';
+import type { Channel, ChannelsResponse, FootballMatch, MatchesResponse } from './types';
+
+export const App: React.FC = () => {
+  const { favoriteIds, toggleFavorite, isFavorite } = useFavorites();
+  const { customSourceUrl, saveCustomSourceUrl } = useCustomM3uStorage();
+
+  // Matches state
+  const [matchesData, setMatchesData] = useState<MatchesResponse | null>(null);
+  const [matchesLoading, setMatchesLoading] = useState(true);
+  const [matchesError, setMatchesError] = useState<string | null>(null);
+  const [matchStatusFilter, setMatchStatusFilter] = useState<
+    'all' | 'live' | 'upcoming' | 'finished'
+  >('all');
+  const [selectedLeague, setSelectedLeague] = useState('all');
+
+  // Channels state
+  const [channelsData, setChannelsData] = useState<ChannelsResponse | null>(null);
+  const [channelsLoading, setChannelsLoading] = useState(true);
+  const [channelsError, setChannelsError] = useState<string | null>(null);
+  const [scope, setScope] = useState<'football' | 'sports' | 'all'>('football');
+  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [selectedCountry, setSelectedCountry] = useState('');
+  const [selectedQuality, setSelectedQuality] = useState('');
+  const [hideGeoBlocked, setHideGeoBlocked] = useState(false);
+  const [hideNot247, setHideNot247] = useState(false);
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [page, setPage] = useState(1);
+
+  // Active player & modals
+  const [activeChannel, setActiveChannel] = useState<Channel | null>(null);
+  const [activeMatchContext, setActiveMatchContext] = useState<FootballMatch | null>(null);
+  const [telecasterModalMatch, setTelecasterModalMatch] = useState<FootballMatch | null>(null);
+  const [customModalOpen, setCustomModalOpen] = useState(false);
+
+  // Debounce search query
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedQuery(searchQuery);
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
+  const fetchMatches = useCallback(async (forceRefresh = false) => {
+    setMatchesLoading(true);
+    setMatchesError(null);
+    try {
+      const url = forceRefresh ? '/api/matches?refresh=true' : '/api/matches';
+      const res = await fetch(url);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load matches');
+      setMatchesData(data as MatchesResponse);
+    } catch (err) {
+      setMatchesError(
+        err instanceof Error ? err.message : 'Unable to load football fixtures'
+      );
+    } finally {
+      setMatchesLoading(false);
+    }
+  }, []);
+
+  const fetchChannels = useCallback(async () => {
+    setChannelsLoading(true);
+    setChannelsError(null);
+    try {
+      const params = new URLSearchParams({
+        scope,
+        page: String(page),
+        limit: '48',
+      });
+      if (scope === 'all' && selectedCategory !== 'All') {
+        params.set('category', selectedCategory);
+      }
+      if (debouncedQuery) params.set('q', debouncedQuery);
+      if (selectedCountry) params.set('country', selectedCountry);
+      if (selectedQuality) params.set('quality', selectedQuality);
+      if (hideGeoBlocked) params.set('hideGeoBlocked', 'true');
+      if (hideNot247) params.set('hideNot247', 'true');
+      if (customSourceUrl) params.set('sourceUrl', customSourceUrl);
+
+      const res = await fetch(`/api/channels?${params.toString()}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load channels');
+      setChannelsData(data as ChannelsResponse);
+    } catch (err) {
+      setChannelsError(
+        err instanceof Error ? err.message : 'Unable to load IPTV channels'
+      );
+    } finally {
+      setChannelsLoading(false);
+    }
+  }, [
+    scope,
+    selectedCategory,
+    debouncedQuery,
+    selectedCountry,
+    selectedQuality,
+    hideGeoBlocked,
+    hideNot247,
+    customSourceUrl,
+    page,
+  ]);
+
+  useEffect(() => {
+    void fetchMatches();
+    const interval = setInterval(() => void fetchMatches(), 60 * 1000);
+    return () => clearInterval(interval);
+  }, [fetchMatches]);
+
+  useEffect(() => {
+    void fetchChannels();
+  }, [fetchChannels]);
+
+  const handleScopeChange = (nextScope: 'football' | 'sports' | 'all') => {
+    setScope(nextScope);
+    setSelectedCategory('All');
+    setSelectedCountry('');
+    setPage(1);
+  };
+
+  const handlePlayChannel = useCallback(
+    (channel: Channel, matchCtx?: FootballMatch) => {
+      setActiveChannel(channel);
+      setActiveMatchContext(matchCtx ?? null);
+      document
+        .getElementById('stadium-theater')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
+    []
+  );
+
+  const liveMatches = useMemo(
+    () => (matchesData?.matches ?? []).filter((m) => m.status === 'live'),
+    [matchesData]
+  );
+
+  const backupChannels = useMemo(
+    () =>
+      (channelsData?.channels ?? []).filter((c) => !c.isGeoBlocked).slice(0, 10),
+    [channelsData]
+  );
+
+  return (
+    <div className="min-h-screen pitch-turf-bg text-slate-100">
+      <HeaderBar
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        liveMatchesCount={matchesData?.counts.live ?? 0}
+        playlistScope={scope}
+        onScopeChange={handleScopeChange}
+        counts={channelsData?.counts ?? { all: 0, sports: 0, football: 0 }}
+        hasCustomM3u={Boolean(customSourceUrl)}
+        onOpenCustomM3u={() => setCustomModalOpen(true)}
+        onJumpToLiveMatches={() => {
+          setMatchStatusFilter('live');
+          document
+            .getElementById('match-center')
+            ?.scrollIntoView({ behavior: 'smooth' });
+        }}
+      />
+
+      <main className="pb-12">
+        <VideoTheater
+          channel={activeChannel}
+          matchContext={activeMatchContext}
+          backupChannels={backupChannels}
+          liveMatches={liveMatches}
+          isFavorite={isFavorite}
+          onToggleFavorite={toggleFavorite}
+          onSelectChannel={handlePlayChannel}
+          onOpenMatchTelecasters={(m) => setTelecasterModalMatch(m)}
+        />
+
+        <MatchCenter
+          matchesData={matchesData}
+          loading={matchesLoading}
+          error={matchesError}
+          selectedStatus={matchStatusFilter}
+          onStatusChange={setMatchStatusFilter}
+          selectedLeague={selectedLeague}
+          onLeagueChange={setSelectedLeague}
+          onRefresh={() => void fetchMatches(true)}
+          onPlayChannel={handlePlayChannel}
+          onOpenTelecasters={(m) => setTelecasterModalMatch(m)}
+        />
+
+        <ChannelDirectory
+          data={channelsData}
+          loading={channelsLoading}
+          error={channelsError}
+          activeChannelId={activeChannel?.id ?? null}
+          scope={scope}
+          onScopeChange={handleScopeChange}
+          selectedCategory={selectedCategory}
+          onCategoryChange={(c) => {
+            setSelectedCategory(c);
+            setPage(1);
+          }}
+          selectedCountry={selectedCountry}
+          onCountryChange={(c) => {
+            setSelectedCountry(c);
+            setPage(1);
+          }}
+          selectedQuality={selectedQuality}
+          onQualityChange={(q) => {
+            setSelectedQuality(q);
+            setPage(1);
+          }}
+          hideGeoBlocked={hideGeoBlocked}
+          onHideGeoBlockedChange={(v) => {
+            setHideGeoBlocked(v);
+            setPage(1);
+          }}
+          hideNot247={hideNot247}
+          onHideNot247Change={(v) => {
+            setHideNot247(v);
+            setPage(1);
+          }}
+          favoritesOnly={favoritesOnly}
+          onFavoritesOnlyChange={setFavoritesOnly}
+          favoriteIds={favoriteIds}
+          onToggleFavorite={toggleFavorite}
+          page={page}
+          onPageChange={setPage}
+          onSelectChannel={(ch) => handlePlayChannel(ch)}
+        />
+      </main>
+
+      <footer className="border-t border-white/10 bg-[#05090C] py-6 text-center text-xs text-slate-500">
+        <p>
+          PitchCast Football IPTV Hub • Streams indexed from{' '}
+          <span className="text-slate-300">iptv-org/iptv</span> • Fixture telecasters &amp; schedules via public football feeds
+        </p>
+      </footer>
+
+      <ChannelFinderModal
+        match={telecasterModalMatch}
+        onClose={() => setTelecasterModalMatch(null)}
+        onPlayChannel={handlePlayChannel}
+      />
+
+      <CustomPlaylistModal
+        isOpen={customModalOpen}
+        currentCustomUrl={customSourceUrl}
+        onClose={() => setCustomModalOpen(false)}
+        onApplyCustomUrl={(url) => {
+          saveCustomSourceUrl(url);
+          setPage(1);
+        }}
+      />
+    </div>
+  );
+};
+
+export default App;
