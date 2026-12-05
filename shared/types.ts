@@ -99,6 +99,13 @@ export interface StreamCacheStats {
   coalesced: number;
 }
 
+export interface PresenceSnapshot {
+  totalUsers: number;
+  totalWatching: number;
+  byChannel: Record<string, number>;
+  updatedAt: string;
+}
+
 export interface MatchesResponse {
   matches: FootballMatch[];
   leagues: { code: string; name: string; count: number }[];

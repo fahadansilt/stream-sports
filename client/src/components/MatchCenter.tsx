@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Calendar, ChevronRight, MapPin, Play, RefreshCw, Tv } from 'lucide-react';
-import type { Channel, FootballMatch, MatchesResponse } from '../types';
+import type { Channel, FootballMatch, MatchesResponse, PresenceSnapshot } from '../types';
 import { normalizeTeamColor } from './PitchDecoration';
 
 interface MatchCenterProps {
@@ -14,6 +14,7 @@ interface MatchCenterProps {
   onRefresh: () => void;
   onPlayChannel: (channel: Channel, matchContext?: FootballMatch) => void;
   onOpenTelecasters: (match: FootballMatch) => void;
+  presence: PresenceSnapshot;
 }
 
 function formatCountdown(targetIso: string, nowMs: number): string {
@@ -55,6 +56,7 @@ export const MatchCenter: React.FC<MatchCenterProps> = ({
   onRefresh,
   onPlayChannel,
   onOpenTelecasters,
+  presence,
 }) => {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -268,22 +270,28 @@ export const MatchCenter: React.FC<MatchCenterProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {spotlightMatch.suggestedChannels.slice(0, 1).map((ch) => (
-                  <button
-                    key={ch.id}
-                    type="button"
-                    onClick={() => onPlayChannel(ch, spotlightMatch)}
-                    className="inline-flex items-center gap-1.5 rounded bg-white px-3.5 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-slate-200"
-                  >
-                    <Play className="h-3 w-3 fill-current" />
-                    <span>Watch • {ch.cleanName}</span>
-                    {(ch.health?.activeViewers ?? 0) >= 1 && (
-                      <span className="rounded bg-slate-900/10 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-slate-900">
-                        {ch.health?.activeViewers} live
-                      </span>
-                    )}
-                  </button>
-                ))}
+                {spotlightMatch.suggestedChannels.slice(0, 1).map((ch) => {
+                  const viewers = Math.max(
+                    ch.health?.activeViewers ?? 0,
+                    presence.byChannel[ch.id] ?? 0
+                  );
+                  return (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => onPlayChannel(ch, spotlightMatch)}
+                      className="inline-flex items-center gap-1.5 rounded bg-white px-3.5 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-slate-200"
+                    >
+                      <Play className="h-3 w-3 fill-current" />
+                      <span>Watch • {ch.cleanName}</span>
+                      {viewers >= 1 && (
+                        <span className="rounded bg-slate-900/10 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-slate-900">
+                          {viewers} live
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
                 <button
                   type="button"
                   onClick={() => onOpenTelecasters(spotlightMatch)}
@@ -514,22 +522,28 @@ export const MatchCenter: React.FC<MatchCenterProps> = ({
 
                       {/* Watchable IPTV Channels + Modal Trigger */}
                       <div className="flex flex-wrap items-center justify-end gap-1.5 md:col-span-3">
-                        {match.suggestedChannels.slice(0, 1).map((ch) => (
-                          <button
-                            key={ch.id}
-                            type="button"
-                            onClick={() => onPlayChannel(ch, match)}
-                            className="inline-flex max-w-[195px] items-center gap-1.5 truncate rounded border border-[var(--border-strong)] bg-[var(--bg-surface-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)] transition hover:bg-[var(--cta-bg)] hover:text-[var(--cta-text)]"
-                          >
-                            <Play className="h-2.5 w-2.5 shrink-0 fill-current" />
-                            <span className="truncate">{ch.cleanName}</span>
-                            {(ch.health?.activeViewers ?? 0) >= 1 && (
-                              <span className="shrink-0 font-mono-num text-[10px] opacity-75">
-                                ({ch.health?.activeViewers})
-                              </span>
-                            )}
-                          </button>
-                        ))}
+                        {match.suggestedChannels.slice(0, 1).map((ch) => {
+                          const viewers = Math.max(
+                            ch.health?.activeViewers ?? 0,
+                            presence.byChannel[ch.id] ?? 0
+                          );
+                          return (
+                            <button
+                              key={ch.id}
+                              type="button"
+                              onClick={() => onPlayChannel(ch, match)}
+                              className="inline-flex max-w-[195px] items-center gap-1.5 truncate rounded border border-[var(--border-strong)] bg-[var(--bg-surface-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)] transition hover:bg-[var(--cta-bg)] hover:text-[var(--cta-text)]"
+                            >
+                              <Play className="h-2.5 w-2.5 shrink-0 fill-current" />
+                              <span className="truncate">{ch.cleanName}</span>
+                              {viewers >= 1 && (
+                                <span className="shrink-0 font-mono-num text-[10px] opacity-75">
+                                  ({viewers})
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
                         <button
                           type="button"
                           onClick={() => onOpenTelecasters(match)}

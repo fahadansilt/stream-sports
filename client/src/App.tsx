@@ -7,6 +7,7 @@ import { MatchCenter } from './components/MatchCenter';
 import { ScoreTicker } from './components/ScoreTicker';
 import { VideoTheater } from './components/VideoTheater';
 import { useCustomM3uStorage, useFavorites, useTheme } from './hooks/useFavorites';
+import { usePresence } from './hooks/usePresence';
 import type { Channel, ChannelsResponse, FootballMatch, MatchesResponse } from './types';
 
 export const App: React.FC = () => {
@@ -42,6 +43,7 @@ export const App: React.FC = () => {
   const [telecasterModalMatch, setTelecasterModalMatch] = useState<FootballMatch | null>(null);
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [headerMinimized, setHeaderMinimized] = useState(false);
+  const presence = usePresence(activeChannel?.id ?? null);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -202,6 +204,7 @@ export const App: React.FC = () => {
         minimized={headerMinimized}
         onToggleMinimized={() => setHeaderMinimized((v) => !v)}
         onCloseVideo={handleClosePlayer}
+        presence={presence}
       />
 
       {!(Boolean(activeChannel) && headerMinimized) && (
@@ -224,6 +227,7 @@ export const App: React.FC = () => {
           onOpenMatchTelecasters={(m) => setTelecasterModalMatch(m)}
           headerMinimized={headerMinimized}
           onToggleHeaderMinimized={() => setHeaderMinimized((v) => !v)}
+          presence={presence}
         />
 
         <MatchCenter
@@ -237,6 +241,7 @@ export const App: React.FC = () => {
           onRefresh={() => void fetchMatches(true)}
           onPlayChannel={handlePlayChannel}
           onOpenTelecasters={(m) => setTelecasterModalMatch(m)}
+          presence={presence}
         />
 
         <ChannelDirectory
@@ -284,6 +289,7 @@ export const App: React.FC = () => {
           page={page}
           onPageChange={setPage}
           onSelectChannel={(ch) => handlePlayChannel(ch)}
+          presence={presence}
         />
       </main>
 

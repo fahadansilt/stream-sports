@@ -9,6 +9,7 @@ import {
 } from '../services/healthMonitor.js';
 import { getFootballMatches } from '../services/matchesService.js';
 import { getChannelById, getPlaylist } from '../services/m3uParser.js';
+import { presenceTracker } from '../services/presenceService.js';
 import { probeChannelStream } from '../services/probeService.js';
 import { sharedStreamCache } from '../services/streamCache.js';
 import {
@@ -29,6 +30,41 @@ apiRouter.get('/health', (_req, res) => {
 
 apiRouter.get('/stream/cache-stats', (_req, res) => {
   res.json(sharedStreamCache.getStats());
+});
+
+apiRouter.get('/presence', (_req, res) => {
+  res.json(presenceTracker.getSnapshot());
+});
+
+apiRouter.get('/presence/stream', (req, res) => {
+  const clientId =
+    typeof req.query.clientId === 'string' && req.query.clientId.trim()
+      ? req.query.clientId.trim().slice(0, 64)
+      : `anon-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const channelId =
+    typeof req.query.channelId === 'string' && req.query.channelId.trim()
+      ? req.query.channelId.trim().slice(0, 64)
+      : null;
+
+  presenceTracker.registerClient(clientId, channelId, res);
+});
+
+apiRouter.post('/presence/watch', (req, res) => {
+  const clientId =
+    typeof req.body?.clientId === 'string' && req.body.clientId.trim()
+      ? req.body.clientId.trim().slice(0, 64)
+      : '';
+  if (!clientId) {
+    res.status(400).json({ error: 'clientId is required' });
+    return;
+  }
+  const channelId =
+    typeof req.body?.channelId === 'string' && req.body.channelId.trim()
+      ? req.body.channelId.trim().slice(0, 64)
+      : null;
+
+  const snapshot = presenceTracker.updateSessionWatch(clientId, channelId);
+  res.json(snapshot);
 });
 
 apiRouter.get('/channels', async (req, res) => {

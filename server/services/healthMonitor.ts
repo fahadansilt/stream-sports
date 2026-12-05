@@ -6,11 +6,18 @@ export type ChannelSortMode = 'availability' | 'quality' | 'name';
 
 const healthMap = new Map<string, ChannelHealth>();
 const viewerActivity = new Map<string, Map<string, number>>();
+let externalViewerCountProvider: ((channelId: string) => number) | null = null;
 let sweepInFlight: Promise<void> | null = null;
 let lastSweepAt = 0;
 let isSweeping = false;
 
 const VIEWER_WINDOW_MS = 20000;
+
+export function registerPresenceViewerProvider(
+  provider: (channelId: string) => number
+): void {
+  externalViewerCountProvider = provider;
+}
 
 export function getHeuristicUnknownHealth(channel: Channel): ChannelHealth {
   let score = 35;
@@ -91,14 +98,18 @@ export function recordViewerActivity(channelId: string, viewerKey: string): void
 
 export function getActiveViewerCount(channelId: string): number {
   const map = viewerActivity.get(channelId);
-  if (!map) return 0;
-  const now = Date.now();
-  let count = 0;
-  for (const [k, ts] of map.entries()) {
-    if (now - ts <= VIEWER_WINDOW_MS) count++;
-    else map.delete(k);
+  let proxyCount = 0;
+  if (map) {
+    const now = Date.now();
+    for (const [k, ts] of map.entries()) {
+      if (now - ts <= VIEWER_WINDOW_MS) proxyCount++;
+      else map.delete(k);
+    }
   }
-  return count;
+  const presenceCount = externalViewerCountProvider
+    ? externalViewerCountProvider(channelId)
+    : 0;
+  return Math.max(proxyCount, presenceCount);
 }
 
 export function getChannelHealth(channel: Channel): ChannelHealth {

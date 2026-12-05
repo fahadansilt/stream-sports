@@ -12,7 +12,7 @@ import {
   Tv,
   Users,
 } from 'lucide-react';
-import type { Channel, ChannelsResponse, ProbeResult } from '../types';
+import type { Channel, ChannelsResponse, PresenceSnapshot, ProbeResult } from '../types';
 import { ChannelLogo } from './PitchDecoration';
 
 export type SortMode = 'availability' | 'quality' | 'name';
@@ -44,6 +44,7 @@ interface ChannelDirectoryProps {
   page: number;
   onPageChange: (page: number) => void;
   onSelectChannel: (channel: Channel) => void;
+  presence: PresenceSnapshot;
 }
 
 export const ChannelDirectory: React.FC<ChannelDirectoryProps> = ({
@@ -73,6 +74,7 @@ export const ChannelDirectory: React.FC<ChannelDirectoryProps> = ({
   page,
   onPageChange,
   onSelectChannel,
+  presence,
 }) => {
   const [probes, setProbes] = useState<Record<string, ProbeResult | 'loading'>>({});
 
@@ -429,13 +431,13 @@ export const ChannelDirectory: React.FC<ChannelDirectoryProps> = ({
                       </button>
                     )}
 
-                    {(ch.health?.activeViewers ?? 0) >= 1 && (
+                    {Math.max(ch.health?.activeViewers ?? 0, presence.byChannel[ch.id] ?? 0) >= 1 && (
                       <span
-                        title="Active viewers sharing live server cache"
+                        title="Real-time viewers sharing live server cache"
                         className="inline-flex items-center gap-0.5 font-mono-num text-[10px] text-[var(--text-secondary)]"
                       >
-                        <Users className="h-3 w-3" />
-                        {ch.health?.activeViewers}
+                        <Users className="h-3 w-3 text-emerald-500" />
+                        {Math.max(ch.health?.activeViewers ?? 0, presence.byChannel[ch.id] ?? 0)}
                       </span>
                     )}
 

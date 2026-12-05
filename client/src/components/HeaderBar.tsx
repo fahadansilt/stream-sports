@@ -6,9 +6,11 @@ import {
   PanelTopOpen,
   Search,
   Sun,
+  Users,
   X,
 } from 'lucide-react';
 import type { ThemeMode } from '../hooks/useFavorites';
+import type { PresenceSnapshot } from '../types';
 import { BroadcastShieldIcon } from './PitchDecoration';
 
 interface HeaderBarProps {
@@ -28,6 +30,7 @@ interface HeaderBarProps {
   minimized: boolean;
   onToggleMinimized: () => void;
   onCloseVideo: () => void;
+  presence: PresenceSnapshot;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
@@ -47,6 +50,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   minimized,
   onToggleMinimized,
   onCloseVideo,
+  presence,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [clock, setClock] = useState(() =>
@@ -94,6 +98,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            <span
+              title={`${presence.totalUsers} online (${presence.totalWatching} watching video)`}
+              className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono-num text-[10px] font-semibold text-[var(--text-secondary)]"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              {presence.totalUsers}
+            </span>
+
             <button
               type="button"
               onClick={onToggleMinimized}
@@ -161,6 +173,19 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
         {/* Right Controls */}
         <div className="order-2 flex items-center gap-2 md:order-3">
+          <div
+            data-testid="live-users-badge"
+            title={`${presence.totalUsers} users online • ${presence.totalWatching} currently watching`}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1.5 font-mono-num text-[11px] font-semibold text-[var(--text-primary)]"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-broadcast-dot" />
+            <Users className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+            <span>{presence.totalUsers}</span>
+            <span className="hidden text-[10px] font-medium text-[var(--text-secondary)] sm:inline">
+              online
+            </span>
+          </div>
+
           {liveMatchesCount > 0 && (
             <button
               type="button"
@@ -228,10 +253,10 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               onClick={onToggleMinimized}
               title="Minimize header while playing video"
               aria-label="Minimize top header"
-              className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1.5 text-[11px] font-semibold text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1.5 text-[11px] font-semibold text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
             >
               <PanelTopClose className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Minimize</span>
+              <span>Min</span>
             </button>
           )}
 

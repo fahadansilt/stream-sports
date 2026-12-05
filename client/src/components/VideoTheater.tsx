@@ -1,23 +1,29 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import {
   Activity,
   AlertTriangle,
   Captions,
+  Check,
   Maximize,
+  Minimize,
   Monitor,
   PanelTopClose,
   Pause,
   PictureInPicture2,
   Play,
   RefreshCw,
+  RotateCw,
+  Settings,
   ShieldCheck,
   Star,
+  Users,
+  Volume1,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
-import type { Channel, FootballMatch, ProbeResult } from '../types';
+import type { Channel, FootballMatch, PresenceSnapshot, ProbeResult } from '../types';
 import { ChannelLogo } from './PitchDecoration';
 
 interface VideoTheaterProps {
@@ -32,6 +38,7 @@ interface VideoTheaterProps {
   onOpenMatchTelecasters: (match: FootballMatch) => void;
   headerMinimized: boolean;
   onToggleHeaderMinimized: () => void;
+  presence: PresenceSnapshot;
 }
 
 interface QualityLevel {
@@ -51,13 +58,17 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
   onOpenMatchTelecasters,
   headerMinimized,
   onToggleHeaderMinimized,
+  presence,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const hideTimerRef = useRef<number | null>(null);
+  const lastTouchRef = useRef<number>(0);
 
   const [useProxy, setUseProxy] = useState(true);
   const [theaterMode, setTheaterMode] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [volume, setVolume] = useState(0.85);
@@ -65,17 +76,69 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [levels, setLevels] = useState<QualityLevel[]>([]);
   const [currentLevel, setCurrentLevel] = useState<number>(-1);
+  const [activeAutoLabel, setActiveAutoLabel] = useState<string>('Auto');
   const [probe, setProbe] = useState<ProbeResult | null>(null);
   const [probing, setProbing] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [captionsEnabled, setCaptionsEnabled] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const clearHideTimer = useCallback(() => {
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleControlsHide = useCallback(() => {
+    clearHideTimer();
+    if (!isPlaying || settingsOpen) return;
+    hideTimerRef.current = window.setTimeout(() => {
+      setControlsVisible(false);
+    }, 3200);
+  }, [clearHideTimer, isPlaying, settingsOpen]);
+
+  const revealControls = useCallback(() => {
+    setControlsVisible(true);
+    scheduleControlsHide();
+  }, [scheduleControlsHide]);
+
+  useEffect(() => {
+    if (!isPlaying || settingsOpen) {
+      clearHideTimer();
+      setControlsVisible(true);
+    } else {
+      scheduleControlsHide();
+    }
+    return () => clearHideTimer();
+  }, [isPlaying, settingsOpen, clearHideTimer, scheduleControlsHide]);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      const active = Boolean(document.fullscreenElement);
+      setIsFullscreen(active);
+      if (!active) {
+        try {
+          (screen.orientation as unknown as { unlock?: () => void })?.unlock?.();
+        } catch {
+          // ignore orientation unlock errors
+        }
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
 
   // Enforce Server Proxy as default and disable captions whenever switching channels
   useEffect(() => {
     if (!channel) return;
     setUseProxy(true);
     setCaptionsEnabled(false);
+    setSettingsOpen(false);
     setProbe(null);
+    setActiveAutoLabel('Auto');
+    setControlsVisible(true);
   }, [channel?.id]);
 
   useEffect(() => {
@@ -96,7 +159,6 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
       ? `/api/stream/channel/${encodeURIComponent(channel.id)}/playlist.m3u8`
       : channel.streamUrl;
 
-    // Ensure browser native textTracks stay disabled unless user explicitly turns CC on
     const syncTextTracks = () => {
       const tracks = video.textTracks;
       if (!tracks) return;
@@ -158,6 +220,13 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
           setIsMuted(true);
           void video.play().catch(() => undefined);
         });
+      });
+
+      hls.on(Hls.Events.LEVEL_SWITCHED, (_event, data) => {
+        const lvl = hls.levels?.[data.level];
+        if (lvl?.height) {
+          setActiveAutoLabel(`${lvl.height}p`);
+        }
       });
 
       let networkRetries = 0;
@@ -233,40 +302,90 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
     };
   }, [channel?.id, useProxy, reloadKey, captionsEnabled]);
 
-  // On-demand render: eliminate giant black placeholder box until user picks a channel
-  if (!channel) return null;
-
-  const togglePlay = () => {
+  const togglePlay = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
     if (video.paused) void video.play();
     else video.pause();
-  };
+    revealControls();
+  }, [revealControls]);
 
-  const toggleMute = () => {
+  const toggleMute = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
     const next = !isMuted;
     video.muted = next;
     setIsMuted(next);
-  };
+    revealControls();
+  }, [isMuted, revealControls]);
 
-  const handleVolumeChange = (val: number) => {
-    setVolume(val);
-    if (videoRef.current) {
-      videoRef.current.volume = val;
-      if (val > 0 && isMuted) {
-        videoRef.current.muted = false;
-        setIsMuted(false);
+  const handleVolumeChange = useCallback(
+    (val: number) => {
+      setVolume(val);
+      if (videoRef.current) {
+        videoRef.current.volume = val;
+        if (val > 0 && isMuted) {
+          videoRef.current.muted = false;
+          setIsMuted(false);
+        } else if (val === 0 && !isMuted) {
+          videoRef.current.muted = true;
+          setIsMuted(true);
+        }
+      }
+      revealControls();
+    },
+    [isMuted, revealControls]
+  );
+
+  const handleFullscreen = useCallback(async () => {
+    const el = containerRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => undefined);
+    } else {
+      await el.requestFullscreen().catch(() => undefined);
+      try {
+        await (
+          screen.orientation as unknown as { lock?: (o: string) => Promise<void> }
+        )?.lock?.('landscape');
+      } catch {
+        // unsupported outside mobile PWA/fullscreen
       }
     }
-  };
+    revealControls();
+  }, [revealControls]);
+
+  // Keyboard shortcuts when video theater is open
+  useEffect(() => {
+    if (!channel) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === ' ' || e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key.toLowerCase() === 'm') {
+        toggleMute();
+      } else if (e.key.toLowerCase() === 'f') {
+        void handleFullscreen();
+      } else if (e.key.toLowerCase() === 'c') {
+        setCaptionsEnabled((c) => !c);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [channel, togglePlay, toggleMute, handleFullscreen]);
+
+  // On-demand render: eliminate giant black placeholder box until user picks a channel
+  if (!channel) return null;
 
   const handleLevelChange = (lvlIdx: number) => {
     setCurrentLevel(lvlIdx);
     if (hlsRef.current) {
       hlsRef.current.currentLevel = lvlIdx;
     }
+    setSettingsOpen(false);
+    revealControls();
   };
 
   const handlePip = async () => {
@@ -277,16 +396,7 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
     } else {
       await video.requestPictureInPicture().catch(() => undefined);
     }
-  };
-
-  const handleFullscreen = () => {
-    const el = containerRef.current;
-    if (!el) return;
-    if (document.fullscreenElement) {
-      void document.exitFullscreen();
-    } else {
-      void el.requestFullscreen().catch(() => undefined);
-    }
+    revealControls();
   };
 
   const handleRunProbe = async () => {
@@ -302,17 +412,52 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
     }
   };
 
+  const handleVideoSurfaceClick = () => {
+    if (settingsOpen) {
+      setSettingsOpen(false);
+      return;
+    }
+    // On touch taps, toggle controls cleanly instead of accidentally pausing
+    if (Date.now() - lastTouchRef.current < 650) {
+      if (controlsVisible && isPlaying) {
+        clearHideTimer();
+        setControlsVisible(false);
+      } else {
+        revealControls();
+      }
+      return;
+    }
+    togglePlay();
+  };
+
   const quickBackups = (
     matchContext?.suggestedChannels.length ? matchContext.suggestedChannels : backupChannels
   )
     .filter((b) => b.id !== channel.id)
     .slice(0, 6);
 
+  const effectiveVolume = isMuted ? 0 : volume;
+  const activeQualityLabel =
+    currentLevel === -1
+      ? levels.length > 0 && activeAutoLabel !== 'Auto'
+        ? `Auto (${activeAutoLabel})`
+        : 'Auto'
+      : levels.find((l) => l.index === currentLevel)?.label || 'HD';
+
+  const VolumeIcon =
+    effectiveVolume === 0 ? VolumeX : effectiveVolume < 0.5 ? Volume1 : Volume2;
+
+  const liveChannelViewers = Math.max(
+    channel.health?.activeViewers ?? 0,
+    presence.byChannel[channel.id] ?? 0,
+    1
+  );
+
   return (
     <section
       id="stadium-theater"
-      className={`mx-auto max-w-[1440px] px-2.5 pt-2.5 sm:px-6 sm:pt-5 ${
-        headerMinimized ? 'scroll-mt-12' : 'scroll-mt-28 md:scroll-mt-16'
+      className={`mx-auto max-w-[1440px] px-2 pt-2 sm:px-6 sm:pt-4 ${
+        headerMinimized ? 'scroll-mt-11' : 'scroll-mt-28 md:scroll-mt-16'
       }`}
     >
       <div
@@ -323,41 +468,48 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
         {/* Broadcast Monitor Frame */}
         <div
           ref={containerRef}
-          className={`studio-panel overflow-hidden rounded-lg shadow-xl ${
-            theaterMode ? 'col-span-1' : 'lg:col-span-8 xl:col-span-9'
+          className={`studio-panel flex flex-col overflow-hidden rounded-lg shadow-2xl ${
+            isFullscreen
+              ? 'h-full w-full rounded-none border-0'
+              : theaterMode
+                ? 'col-span-1'
+                : 'lg:col-span-8 xl:col-span-9'
           }`}
         >
-          {/* Broadcast Chyron Header */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-elevated)] px-3 py-2 sm:px-4 sm:py-2.5">
-            <div className="flex min-w-0 items-center gap-3">
+          {/* Compact Top Broadcast Chyron */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-elevated)] px-3 py-1.5 sm:px-4 sm:py-2">
+            <div className="flex min-w-0 items-center gap-2.5">
               <ChannelLogo
                 src={channel.logo}
                 name={channel.cleanName}
-                sizeClass="h-8 w-8"
+                sizeClass="h-7 w-7 sm:h-8 sm:w-8"
               />
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                   <span className="inline-flex items-center gap-1 rounded bg-[var(--accent-live)] px-1.5 py-0.5 font-mono-num text-[10px] font-bold uppercase tracking-wider text-white">
                     <span className="h-1.5 w-1.5 rounded-full bg-white animate-broadcast-dot" />
                     ON AIR
                   </span>
-                  <h2 className="truncate font-broadcast text-lg font-bold uppercase tracking-wide text-[var(--text-primary)]">
+                  <h2 className="truncate font-broadcast text-base font-bold uppercase tracking-wide text-[var(--text-primary)] sm:text-lg">
                     {channel.cleanName}
                   </h2>
                   {channel.countryFlag && <span className="text-xs">{channel.countryFlag}</span>}
                   {channel.quality && (
-                    <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-[var(--text-secondary)]">
+                    <span className="hidden rounded border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-[var(--text-secondary)] sm:inline-block">
                       {channel.quality}
                     </span>
                   )}
-                  {(channel.health?.activeViewers ?? 0) > 1 && (
-                    <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-1.5 py-0.5 font-mono-num text-[10px] font-medium text-[var(--text-secondary)]">
-                      {channel.health?.activeViewers} watching
-                    </span>
-                  )}
+                  <span
+                    data-testid="channel-live-viewers"
+                    title="Real-time viewers watching this stream"
+                    className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-1.5 py-0.5 font-mono-num text-[10px] font-semibold text-[var(--text-secondary)]"
+                  >
+                    <Users className="h-3 w-3 text-emerald-500" />
+                    {liveChannelViewers} watching
+                  </span>
                 </div>
                 {matchContext && (
-                  <p className="truncate text-[11px] font-medium text-[var(--text-secondary)]">
+                  <p className="truncate text-[10px] font-medium text-[var(--text-secondary)] sm:text-[11px]">
                     {matchContext.homeTeam.shortName} vs {matchContext.awayTeam.shortName} •{' '}
                     {matchContext.leagueName}
                   </p>
@@ -366,13 +518,13 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              {!headerMinimized && (
+              {!headerMinimized && !isFullscreen && (
                 <button
                   type="button"
                   onClick={onToggleHeaderMinimized}
                   title="Minimize top header"
                   aria-label="Minimize top header"
-                  className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] font-semibold text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] md:hidden"
+                  className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] font-semibold text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                 >
                   <PanelTopClose className="h-3.5 w-3.5" />
                   <span>Min Header</span>
@@ -383,31 +535,28 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
                 type="button"
                 onClick={() => setUseProxy((p) => !p)}
                 title="Server Proxy is default for CORS, HTTP streams, and custom headers"
-                className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-semibold transition ${
+                className={`hidden items-center gap-1 rounded border px-2 py-1 text-[11px] font-semibold transition sm:inline-flex ${
                   useProxy
                     ? 'border-[var(--border-strong)] bg-[var(--bg-inset)] text-[var(--text-primary)]'
                     : 'border-[var(--accent-gold)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]'
                 }`}
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
-                <span className="sm:hidden">{useProxy ? 'Proxy' : 'Direct'}</span>
-                <span className="hidden sm:inline">
-                  {useProxy ? 'Proxy (Default)' : 'Direct Mode'}
-                </span>
+                <span>{useProxy ? 'Proxy (Default)' : 'Direct Mode'}</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleRunProbe}
                 disabled={probing}
-                className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                className="hidden items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] sm:inline-flex"
               >
                 <Activity className="h-3.5 w-3.5" />
                 {probing
                   ? 'Testing...'
                   : probe
                     ? probe.online
-                      ? `${probe.latencyMs}ms OK`
+                      ? `${probe.latencyMs}ms`
                       : probe.reason || 'Offline'
                     : 'Signal'}
               </button>
@@ -437,34 +586,77 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
             </div>
           </div>
 
-          {/* 16:9 Broadcast Canvas */}
-          <div className="relative aspect-video w-full bg-black">
+          {/* 16:9 Broadcast Video Canvas with Floating Glass Controllers */}
+          <div
+            onMouseMove={revealControls}
+            onMouseLeave={() => {
+              if (isPlaying && !settingsOpen) setControlsVisible(false);
+            }}
+            onTouchStart={() => {
+              lastTouchRef.current = Date.now();
+            }}
+            className={`relative aspect-video w-full select-none overflow-hidden bg-black ${
+              isFullscreen
+                ? 'flex-1 max-h-none'
+                : theaterMode
+                  ? 'max-h-[82dvh]'
+                  : headerMinimized
+                    ? 'max-h-[min(78dvh,calc(100dvh-106px))]'
+                    : 'max-h-[min(72dvh,calc(100dvh-166px))]'
+            }`}
+          >
             <video
               key={`${channel.id}-${useProxy ? 'proxy' : 'direct'}-${reloadKey}`}
               ref={videoRef}
               playsInline
-              onClick={togglePlay}
+              onClick={handleVideoSurfaceClick}
+              onDoubleClick={() => void handleFullscreen()}
               onPlay={() => setIsPlaying(true)}
               onPause={() => setIsPlaying(false)}
               className="h-full w-full cursor-pointer object-contain"
             />
 
+            {/* Loading Spinner */}
             {loading && !errorMsg && (
-              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-black/65">
-                <div className="h-8 w-8 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                <p className="mt-3 font-mono-num text-xs font-semibold uppercase tracking-widest text-slate-300">
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-black/55 backdrop-blur-[2px]">
+                <div className="h-9 w-9 animate-spin rounded-full border-2 border-white/80 border-t-transparent" />
+                <p className="mt-3 font-mono-num text-[11px] font-semibold uppercase tracking-widest text-slate-200">
                   Tuning Broadcast Feed
                 </p>
               </div>
             )}
 
+            {/* Center Frosted Glass Play/Pause Pill */}
+            {!loading && !errorMsg && (!isPlaying || controlsVisible) && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    togglePlay();
+                  }}
+                  aria-label={isPlaying ? 'Pause stream' : 'Play stream'}
+                  className={`pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full border border-white/25 bg-black/50 text-white shadow-2xl backdrop-blur-md transition duration-200 hover:scale-105 hover:bg-black/75 sm:h-14 sm:w-14 ${
+                    !isPlaying ? 'opacity-100 scale-100' : 'opacity-85 md:opacity-0'
+                  }`}
+                >
+                  {isPlaying ? (
+                    <Pause className="h-5 w-5 fill-current sm:h-6 sm:w-6" />
+                  ) : (
+                    <Play className="ml-0.5 h-5 w-5 fill-current sm:h-6 sm:w-6" />
+                  )}
+                </button>
+              </div>
+            )}
+
+            {/* Stream Error / Recovery Overlay */}
             {errorMsg && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0A0C10]/95 p-5 text-center">
-                <div className="max-w-lg space-y-3">
+              <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#0A0C10]/95 p-4 text-center sm:p-6">
+                <div className="max-w-lg space-y-2.5 sm:space-y-3">
                   <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full border border-amber-500/40 bg-amber-500/15 text-amber-400">
                     <AlertTriangle className="h-5 w-5" />
                   </div>
-                  <h4 className="font-broadcast text-xl font-bold uppercase tracking-wide text-white">
+                  <h4 className="font-broadcast text-lg font-bold uppercase tracking-wide text-white sm:text-xl">
                     Feed Unavailable — {channel.cleanName}
                   </h4>
                   <p className="text-xs leading-relaxed text-slate-300">{errorMsg}</p>
@@ -489,8 +681,8 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
                   </div>
 
                   {quickBackups.length > 0 && (
-                    <div className="pt-3">
-                      <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                    <div className="pt-2">
+                      <p className="mb-1.5 text-[10px] font-bold uppercase tracking-widest text-slate-400">
                         Alternate Football Channels
                       </p>
                       <div className="flex flex-wrap justify-center gap-1.5">
@@ -511,126 +703,256 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
                 </div>
               </div>
             )}
-          </div>
 
-          {/* Controls Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] bg-[var(--bg-surface-elevated)] px-4 py-2">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={togglePlay}
-                className="rounded bg-[var(--cta-bg)] p-1.5 text-[var(--cta-text)] transition hover:bg-[var(--cta-hover)]"
-                aria-label={isPlaying ? 'Pause' : 'Play'}
+            {/* Quality & Stream Settings Popover */}
+            {settingsOpen && !errorMsg && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="absolute bottom-12 right-2.5 z-30 w-56 overflow-hidden rounded-lg border border-white/15 bg-[#0B0E14]/95 text-xs text-slate-100 shadow-2xl backdrop-blur-xl sm:bottom-14 sm:right-4"
               >
-                {isPlaying ? (
-                  <Pause className="h-4 w-4 fill-current" />
-                ) : (
-                  <Play className="h-4 w-4 fill-current" />
+                <div className="border-b border-white/10 px-3 py-2 text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                  Stream Settings
+                </div>
+
+                {levels.length > 0 && (
+                  <div className="max-h-40 overflow-y-auto border-b border-white/10 py-1">
+                    <button
+                      type="button"
+                      onClick={() => handleLevelChange(-1)}
+                      className="flex w-full items-center justify-between px-3 py-1.5 text-left hover:bg-white/10"
+                    >
+                      <span>Auto Quality</span>
+                      {currentLevel === -1 && <Check className="h-3.5 w-3.5 text-white" />}
+                    </button>
+                    {levels.map((lvl) => (
+                      <button
+                        key={lvl.index}
+                        type="button"
+                        onClick={() => handleLevelChange(lvl.index)}
+                        className="flex w-full items-center justify-between px-3 py-1.5 text-left hover:bg-white/10"
+                      >
+                        <span className="font-mono-num">{lvl.label}</span>
+                        {currentLevel === lvl.index && (
+                          <Check className="h-3.5 w-3.5 text-white" />
+                        )}
+                      </button>
+                    ))}
+                  </div>
                 )}
-              </button>
 
-              <button
-                type="button"
-                onClick={toggleMute}
-                className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                aria-label={isMuted ? 'Unmute' : 'Mute'}
-              >
-                {isMuted ? (
-                  <VolumeX className="h-4 w-4 text-[var(--accent-live)]" />
-                ) : (
-                  <Volume2 className="h-4 w-4" />
-                )}
-              </button>
+                <div className="space-y-0.5 py-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUseProxy((p) => !p);
+                      setSettingsOpen(false);
+                    }}
+                    className="flex w-full items-center justify-between px-3 py-1.5 text-left hover:bg-white/10"
+                  >
+                    <span>Delivery Mode</span>
+                    <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono-num text-[10px] font-semibold">
+                      {useProxy ? 'Proxy' : 'Direct'}
+                    </span>
+                  </button>
 
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={isMuted ? 0 : volume}
-                onChange={(e) => handleVolumeChange(Number(e.target.value))}
-                aria-label="Volume"
-                className="w-20 accent-[var(--text-primary)]"
-              />
-            </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReloadKey((k) => k + 1);
+                      setSettingsOpen(false);
+                    }}
+                    className="flex w-full items-center justify-between px-3 py-1.5 text-left hover:bg-white/10"
+                  >
+                    <span>Sync to Live</span>
+                    <RotateCw className="h-3.5 w-3.5 text-slate-400" />
+                  </button>
+                </div>
+              </div>
+            )}
 
-            <div className="flex items-center gap-2">
-              {levels.length > 0 && (
-                <select
-                  value={currentLevel}
-                  onChange={(e) => handleLevelChange(Number(e.target.value))}
-                  aria-label="Video quality"
-                  className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] outline-none"
-                >
-                  <option value={-1}>Auto Quality</option>
-                  {levels.map((lvl) => (
-                    <option key={lvl.index} value={lvl.index}>
-                      {lvl.label}
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setCaptionsEnabled((c) => !c)}
-                title={captionsEnabled ? 'Disable closed captions' : 'Enable closed captions'}
-                aria-label="Toggle closed captions"
-                className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-bold transition ${
-                  captionsEnabled
-                    ? 'border-[var(--border-strong)] bg-[var(--cta-bg)] text-[var(--cta-text)]'
-                    : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            {/* Premium Floating Bottom Control Overlay */}
+            {!errorMsg && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-2.5 pb-2 pt-8 transition-opacity duration-200 sm:px-4 sm:pb-2.5 ${
+                  controlsVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
                 }`}
               >
-                <Captions className="h-3.5 w-3.5" />
-                <span>CC</span>
-              </button>
+                {/* Live Broadcast Accent Line */}
+                <div className="mb-2 h-[3px] w-full overflow-hidden rounded-full bg-white/20">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      isPlaying ? 'w-full bg-[#E11D48]' : 'w-1/3 bg-white/60'
+                    }`}
+                  />
+                </div>
 
-              <button
-                type="button"
-                onClick={() => setReloadKey((k) => k + 1)}
-                title="Reload stream"
-                className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-              </button>
+                {/* Single-Row Responsive Control Dock */}
+                <div className="flex flex-nowrap items-center justify-between gap-2 text-white">
+                  {/* Left Controls */}
+                  <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+                    <button
+                      type="button"
+                      onClick={togglePlay}
+                      aria-label={isPlaying ? 'Pause' : 'Play'}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-white backdrop-blur-sm transition hover:bg-white/25"
+                    >
+                      {isPlaying ? (
+                        <Pause className="h-4 w-4 fill-current" />
+                      ) : (
+                        <Play className="ml-0.5 h-4 w-4 fill-current" />
+                      )}
+                    </button>
 
-              <button
-                type="button"
-                onClick={handlePip}
-                title="Picture in Picture"
-                className="hidden rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] sm:inline-flex"
-              >
-                <PictureInPicture2 className="h-3.5 w-3.5" />
-              </button>
+                    {/* Custom Styled Volume Slider */}
+                    <div className="group/vol flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={toggleMute}
+                        aria-label={isMuted ? 'Unmute' : 'Mute'}
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white/90 transition hover:bg-white/15 hover:text-white"
+                      >
+                        <VolumeIcon
+                          className={`h-4 w-4 ${isMuted ? 'text-rose-400' : ''}`}
+                        />
+                      </button>
 
-              <button
-                type="button"
-                onClick={() => setTheaterMode((t) => !t)}
-                title="Theater Mode"
-                className={`hidden rounded border p-1.5 lg:inline-flex ${
-                  theaterMode
-                    ? 'border-[var(--border-strong)] bg-[var(--cta-bg)] text-[var(--cta-text)]'
-                    : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <Monitor className="h-3.5 w-3.5" />
-              </button>
+                      <div className="relative hidden h-6 w-20 items-center sm:flex">
+                        <div className="h-1 w-full overflow-hidden rounded-full bg-white/25">
+                          <div
+                            className="h-full rounded-full bg-white transition-all duration-75"
+                            style={{ width: `${Math.round(effectiveVolume * 100)}%` }}
+                          />
+                        </div>
+                        <div
+                          className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 rounded-full bg-white shadow-md transition-transform group-hover/vol:scale-110"
+                          style={{ left: `${Math.round(effectiveVolume * 100)}%` }}
+                        />
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={effectiveVolume}
+                          onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                          aria-label="Volume"
+                          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                        />
+                      </div>
+                    </div>
 
-              <button
-                type="button"
-                onClick={handleFullscreen}
-                title="Fullscreen"
-                className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              >
-                <Maximize className="h-3.5 w-3.5" />
-              </button>
-            </div>
+                    {/* Live Indicator Pill */}
+                    <div className="flex items-center gap-1.5 rounded-full bg-white/10 px-2 py-0.5 backdrop-blur-sm">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#E11D48] animate-broadcast-dot" />
+                      <span className="font-mono-num text-[10px] font-bold uppercase tracking-wider text-white">
+                        LIVE
+                      </span>
+                      {channel.quality && (
+                        <span className="hidden border-l border-white/20 pl-1.5 font-mono-num text-[10px] text-white/80 sm:inline">
+                          {channel.quality}
+                        </span>
+                      )}
+                      <span className="hidden border-l border-white/20 pl-1.5 font-mono-num text-[10px] text-emerald-300 md:inline">
+                        {liveChannelViewers} watching
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Right Controls */}
+                  <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setCaptionsEnabled((c) => !c)}
+                      title={
+                        captionsEnabled ? 'Disable closed captions' : 'Enable closed captions'
+                      }
+                      aria-label="Toggle closed captions"
+                      className={`flex h-8 items-center gap-1 rounded-full px-2 text-[11px] font-bold transition hover:bg-white/15 ${
+                        captionsEnabled
+                          ? 'bg-white/20 text-white underline decoration-[#E11D48] decoration-2 underline-offset-4'
+                          : 'text-white/75 hover:text-white'
+                      }`}
+                    >
+                      <Captions className="h-4 w-4" />
+                      <span className="hidden sm:inline">CC</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsOpen((o) => !o);
+                        revealControls();
+                      }}
+                      title="Quality and stream settings"
+                      aria-label="Video quality and settings"
+                      className={`flex h-8 items-center gap-1 rounded-full px-2 text-[11px] font-semibold transition hover:bg-white/15 ${
+                        settingsOpen ? 'bg-white/20 text-white' : 'text-white/90'
+                      }`}
+                    >
+                      <Settings
+                        className={`h-4 w-4 transition-transform ${
+                          settingsOpen ? 'rotate-45' : ''
+                        }`}
+                      />
+                      <span className="font-mono-num text-[10px] sm:text-[11px]">
+                        {activeQualityLabel}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setReloadKey((k) => k + 1)}
+                      title="Reload / Sync to Live"
+                      aria-label="Reload stream"
+                      className="flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition hover:bg-white/15 hover:text-white"
+                    >
+                      <RotateCw className="h-3.5 w-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handlePip()}
+                      title="Picture in Picture"
+                      aria-label="Picture in Picture"
+                      className="hidden h-8 w-8 items-center justify-center rounded-full text-white/85 transition hover:bg-white/15 hover:text-white sm:flex"
+                    >
+                      <PictureInPicture2 className="h-4 w-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setTheaterMode((t) => !t)}
+                      title="Theater Mode"
+                      aria-label="Theater Mode"
+                      className={`hidden h-8 w-8 items-center justify-center rounded-full transition hover:bg-white/15 lg:flex ${
+                        theaterMode ? 'bg-white/20 text-white' : 'text-white/85'
+                      }`}
+                    >
+                      <Monitor className="h-4 w-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleFullscreen()}
+                      title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                      aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                      className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/25"
+                    >
+                      {isFullscreen ? (
+                        <Minimize className="h-4 w-4" />
+                      ) : (
+                        <Maximize className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
         {/* Right-Hand Broadcast Zapper Rail */}
-        {!theaterMode && (
+        {!theaterMode && !isFullscreen && (
           <aside className="studio-panel flex flex-col rounded-lg lg:col-span-4 xl:col-span-3">
             <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface-elevated)] px-3.5 py-2.5">
               <span className="font-broadcast text-sm font-bold uppercase tracking-wider text-[var(--text-primary)]">
