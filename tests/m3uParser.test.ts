@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { parseM3U } from '../server/services/m3uParser.js';
+import {
+  getChannelById,
+  parseM3U,
+  registerDirectChannel,
+} from '../server/services/m3uParser.js';
 
 const SAMPLE_M3U = `#EXTM3U x-tvg-url="https://epg.kanya.io/us/guide.xml.gz"
 #EXTINF:-1 tvg-id="beINSports1.fr@HD" tvg-logo="https://example.com/bein.png" group-title="Sports",beIN Sports 1 France (1080p)
@@ -52,5 +56,40 @@ describe('parseM3U', () => {
     const skyF1 = channels[3];
     assert.equal(skyF1.isFootballFocused, false);
     assert.deepEqual(skyF1.categories, ['Sports']);
+  });
+});
+
+describe('registerDirectChannel', () => {
+  it('registers direct stream URL with sanitized headers and resolves it by ID', async () => {
+    const ch = await registerDirectChannel({
+      streamUrl: 'https://93.184.216.34/live/1080p/index.m3u8',
+      name: 'Direct Match Feed\r\n',
+      headers: {
+        referrer: 'https://origin.example.org/embed\r\n',
+        userAgent: 'TestAgent/1.0\r\n',
+      },
+    });
+
+    assert.ok(ch.id.startsWith('direct-'));
+    assert.equal(ch.cleanName, 'Direct Match Feed');
+    assert.equal(ch.sourceId, 'direct');
+    assert.equal(ch.quality, '1080p');
+    assert.equal(ch.headers.referrer, 'https://origin.example.org/embed');
+    assert.equal(ch.headers.userAgent, 'TestAgent/1.0');
+
+    const loaded = await getChannelById(ch.id);
+    assert.equal(loaded?.streamUrl, ch.streamUrl);
+  });
+
+  it('rejects private/localhost URLs and non-http Referer schemes', async () => {
+    await assert.rejects(() =>
+      registerDirectChannel({ streamUrl: 'http://127.0.0.1:8080/live.m3u8' })
+    );
+    await assert.rejects(() =>
+      registerDirectChannel({
+        streamUrl: 'https://93.184.216.34/live/index.m3u8',
+        headers: { referrer: 'javascript:alert(1)' },
+      })
+    );
   });
 });

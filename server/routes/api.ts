@@ -3,12 +3,17 @@ import type { ChannelsResponse } from '../../shared/types.js';
 import {
   type ChannelSortMode,
   ensureFootballSweep,
+  probeChannelHealth,
   recordHealthObservation,
   sortChannels,
   summarizeHealth,
 } from '../services/healthMonitor.js';
 import { getFootballMatches } from '../services/matchesService.js';
-import { getChannelById, getPlaylist } from '../services/m3uParser.js';
+import {
+  getChannelById,
+  getPlaylist,
+  registerDirectChannel,
+} from '../services/m3uParser.js';
 import { presenceTracker } from '../services/presenceService.js';
 import { probeChannelStream } from '../services/probeService.js';
 import { sharedStreamCache } from '../services/streamCache.js';
@@ -241,6 +246,59 @@ apiRouter.get('/channels/:id/probe', async (req, res) => {
   }
 });
 
+apiRouter.post('/channels/direct', async (req, res) => {
+  try {
+    const streamUrl =
+      typeof req.body?.streamUrl === 'string' ? req.body.streamUrl.trim() : '';
+    if (!streamUrl) {
+      res.status(400).json({ error: 'Stream URL is required' });
+      return;
+    }
+
+    const name = typeof req.body?.name === 'string' ? req.body.name : undefined;
+    const rawHeaders = req.body?.headers;
+    const headers =
+      rawHeaders && typeof rawHeaders === 'object'
+        ? {
+            referrer:
+              typeof rawHeaders.referrer === 'string' ? rawHeaders.referrer : undefined,
+            userAgent:
+              typeof rawHeaders.userAgent === 'string' ? rawHeaders.userAgent : undefined,
+          }
+        : undefined;
+
+    const channel = await registerDirectChannel({ streamUrl, name, headers });
+    const health = await probeChannelHealth(channel).catch(() => ({
+      status: 'offline' as const,
+      score: 5,
+      latencyMs: null,
+      checkedAt: new Date().toISOString(),
+      reason: 'Probe failed',
+    }));
+
+    res.json({
+      channel: { ...channel, health },
+      probe: {
+        channelId: channel.id,
+        online: health.status === 'online' || health.status === 'slow',
+        statusCode: null,
+        contentType: null,
+        latencyMs: health.latencyMs ?? 0,
+        checkedAt: health.checkedAt ?? new Date().toISOString(),
+        reason: health.reason,
+      },
+    });
+  } catch (err) {
+    if (err instanceof SsrfError) {
+      res.status(403).json({ error: err.message });
+      return;
+    }
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Unable to register direct stream URL',
+    });
+  }
+});
+
 apiRouter.post('/sources/preview', async (req, res) => {
   try {
     const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
@@ -250,6 +308,14 @@ apiRouter.post('/sources/preview', async (req, res) => {
     }
     const playlist = await getPlaylist(url);
     if (playlist.channels.length === 0) {
+      if (playlist.looksLikeHlsManifest) {
+        res.status(422).json({
+          isDirectStream: true,
+          error:
+            'This URL is a single HLS stream (.m3u8), not an #EXTINF channel directory. Switch to "Direct Stream URL" to test or play it.',
+        });
+        return;
+      }
       res.status(422).json({ error: 'No valid HTTP/HTTPS streams found in that M3U playlist' });
       return;
     }

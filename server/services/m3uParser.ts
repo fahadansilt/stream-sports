@@ -14,6 +14,7 @@ interface CachedPlaylist {
   categories: { name: string; count: number }[];
   countries: { code: string; name: string; flag: string; count: number }[];
   counts: { all: number; sports: number; football: number };
+  looksLikeHlsManifest?: boolean;
   fetchedAt: string;
   expiresAt: number;
 }
@@ -450,6 +451,9 @@ export async function getPlaylist(sourceUrl?: string): Promise<CachedPlaylist> {
         : crypto.createHash('sha1').update(targetUrl).digest('hex').slice(0, 8);
       const parsed = parseM3U(m3uRes, { sourceId, countriesMap });
       const summary = buildPlaylistSummary(parsed);
+      summary.looksLikeHlsManifest =
+        parsed.length === 0 &&
+        /#EXT-X-(?:STREAM-INF|TARGETDURATION|MEDIA-SEQUENCE|ENDLIST)/i.test(m3uRes);
 
       if (!playlistCache.has(targetUrl) && playlistCache.size >= 15) {
         const oldestKey = playlistCache.keys().next().value;
@@ -474,6 +478,73 @@ export async function getPlaylist(sourceUrl?: string): Promise<CachedPlaylist> {
     return cached;
   }
   return fetchPromise;
+}
+
+export async function registerDirectChannel(input: {
+  streamUrl: string;
+  name?: string;
+  headers?: ChannelHeaders;
+}): Promise<Channel> {
+  if (!config.allowCustomM3u) {
+    throw new Error('Custom stream URLs are disabled by server configuration');
+  }
+
+  const trimmedUrl = input.streamUrl.trim();
+  const parsedUrl = await assertSafeUrl(trimmedUrl);
+
+  const sanitizedHeaders: ChannelHeaders = {};
+  if (input.headers?.referrer) {
+    const refTrimmed = input.headers.referrer.replace(/[\r\n]+/g, '').trim();
+    if (refTrimmed) {
+      let refParsed: URL;
+      try {
+        refParsed = new URL(refTrimmed);
+      } catch {
+        throw new Error('Invalid Referer URL format');
+      }
+      if (refParsed.protocol !== 'http:' && refParsed.protocol !== 'https:') {
+        throw new Error('Referer URL must use http or https');
+      }
+      sanitizedHeaders.referrer = refParsed.toString();
+    }
+  }
+  if (input.headers?.userAgent) {
+    const ua = input.headers.userAgent.replace(/[\r\n]+/g, '').trim().slice(0, 240);
+    if (ua) sanitizedHeaders.userAgent = ua;
+  }
+
+  const rawName = (input.name ?? '').replace(/[\r\n]+/g, '').trim().slice(0, 80);
+  const cleanName = rawName || parsedUrl.hostname;
+  const headerFingerprint = `${sanitizedHeaders.referrer ?? ''}|${sanitizedHeaders.userAgent ?? ''}`;
+  const id = `direct-${makeChannelId('direct', `${parsedUrl.toString()}|${headerFingerprint}`, cleanName)}`;
+
+  const channel: Channel = {
+    id,
+    name: cleanName,
+    cleanName,
+    streamUrl: parsedUrl.toString(),
+    logo: '',
+    tvgId: '',
+    categories: ['Sports'],
+    countryCode: null,
+    countryName: 'Custom Stream',
+    countryFlag: '📡',
+    quality: extractQuality(parsedUrl.pathname),
+    isGeoBlocked: false,
+    isNot247: false,
+    isFootballFocused: true,
+    isHttpStream: parsedUrl.protocol === 'http:',
+    headers: sanitizedHeaders,
+    sourceId: 'direct',
+  };
+
+  if (channelGlobalIndex.size > 40000) {
+    const firstKey = channelGlobalIndex.keys().next().value;
+    if (firstKey) channelGlobalIndex.delete(firstKey);
+  }
+  channelGlobalIndex.set(channel.id, channel);
+
+  return channel;
 }
 
 export async function getChannelById(id: string): Promise<Channel | null> {

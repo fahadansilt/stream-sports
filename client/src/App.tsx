@@ -39,6 +39,7 @@ export const App: React.FC = () => {
   const [page, setPage] = useState(1);
 
   const [activeChannel, setActiveChannel] = useState<Channel | null>(null);
+  const [startDirectMode, setStartDirectMode] = useState(false);
   const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
   const [telecasterModalMatchId, setTelecasterModalMatchId] = useState<string | null>(null);
   const [defaultFootballChannels, setDefaultFootballChannels] = useState<Channel[]>([]);
@@ -171,7 +172,8 @@ export const App: React.FC = () => {
   };
 
   const handlePlayChannel = useCallback(
-    (channel: Channel, matchCtx?: FootballMatch) => {
+    (channel: Channel, matchCtx?: FootballMatch, preferDirect = false) => {
+      setStartDirectMode(preferDirect);
       setActiveChannel(channel);
       setActiveMatchId(matchCtx?.id ?? null);
       requestAnimationFrame(() => {
@@ -185,6 +187,7 @@ export const App: React.FC = () => {
 
   const handleClosePlayer = useCallback(() => {
     setActiveChannel(null);
+    setStartDirectMode(false);
     setActiveMatchId(null);
     setHeaderMinimized(false);
   }, []);
@@ -263,6 +266,7 @@ export const App: React.FC = () => {
           headerMinimized={headerMinimized}
           onToggleHeaderMinimized={() => setHeaderMinimized((v) => !v)}
           presence={presence}
+          startDirect={startDirectMode}
         />
 
         <MatchCenter
@@ -349,6 +353,9 @@ export const App: React.FC = () => {
         onApplyCustomUrl={(url) => {
           saveCustomSourceUrl(url);
           setPage(1);
+        }}
+        onPlayDirectChannel={(channel, preferDirect) => {
+          handlePlayChannel(channel, undefined, preferDirect);
         }}
       />
     </div>

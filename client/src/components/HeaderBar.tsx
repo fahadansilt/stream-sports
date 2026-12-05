@@ -221,6 +221,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           <button
             type="button"
             onClick={onOpenCustomM3u}
+            title="Open Custom Stream URL or M3U Playlist"
             className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold transition ${
               hasCustomM3u
                 ? 'border-[var(--accent-gold)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]'
@@ -229,7 +230,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           >
             <ListPlus className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">
-              {hasCustomM3u ? 'Custom M3U' : 'Playlist'}
+              {hasCustomM3u ? 'Custom M3U' : 'Playlist / URL'}
             </span>
           </button>
 

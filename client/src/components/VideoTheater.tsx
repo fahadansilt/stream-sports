@@ -39,6 +39,7 @@ interface VideoTheaterProps {
   headerMinimized: boolean;
   onToggleHeaderMinimized: () => void;
   presence: PresenceSnapshot;
+  startDirect?: boolean;
 }
 
 interface QualityLevel {
@@ -59,6 +60,7 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
   headerMinimized,
   onToggleHeaderMinimized,
   presence,
+  startDirect = false,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -139,19 +141,19 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
     };
   }, []);
 
-  // Enforce Server Proxy as default and disable captions whenever switching channels
+  // Enforce Server Proxy as default (unless explicitly launched in Direct Mode) and disable captions on switch
   useEffect(() => {
     if (!channel) {
       setIsCssFullscreen(false);
       return;
     }
-    setUseProxy(true);
+    setUseProxy(!startDirect);
     setCaptionsEnabled(false);
     setSettingsOpen(false);
     setProbe(null);
     setActiveAutoLabel('Auto');
     setControlsVisible(true);
-  }, [channel?.id]);
+  }, [channel?.id, startDirect]);
 
   useEffect(() => {
     const video = videoRef.current;
