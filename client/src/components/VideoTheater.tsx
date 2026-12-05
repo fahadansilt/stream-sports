@@ -3,6 +3,7 @@ import Hls from 'hls.js';
 import {
   Activity,
   AlertTriangle,
+  Captions,
   Maximize,
   Monitor,
   PanelTopClose,
@@ -67,11 +68,13 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
   const [probe, setProbe] = useState<ProbeResult | null>(null);
   const [probing, setProbing] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [captionsEnabled, setCaptionsEnabled] = useState(false);
 
-  // Enforce Server Proxy as default whenever opening or switching channels
+  // Enforce Server Proxy as default and disable captions whenever switching channels
   useEffect(() => {
     if (!channel) return;
     setUseProxy(true);
+    setCaptionsEnabled(false);
     setProbe(null);
   }, [channel?.id]);
 
@@ -93,6 +96,18 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
       ? `/api/stream/channel/${encodeURIComponent(channel.id)}/playlist.m3u8`
       : channel.streamUrl;
 
+    // Ensure browser native textTracks stay disabled unless user explicitly turns CC on
+    const syncTextTracks = () => {
+      const tracks = video.textTracks;
+      if (!tracks) return;
+      for (let i = 0; i < tracks.length; i++) {
+        tracks[i].mode = captionsEnabled ? 'showing' : 'disabled';
+      }
+    };
+    syncTextTracks();
+    const onAddTrack = () => syncTextTracks();
+    video.textTracks?.addEventListener?.('addtrack', onAddTrack);
+
     if (Hls.isSupported()) {
       const hls = new Hls({
         enableWorker: true,
@@ -101,7 +116,15 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
         manifestLoadingTimeOut: 14000,
         levelLoadingTimeOut: 14000,
         fragLoadingTimeOut: 14000,
+        enableWebVTT: captionsEnabled,
+        enableIMSC1: captionsEnabled,
+        enableCEA708Captions: captionsEnabled,
+        renderTextTracksNatively: captionsEnabled,
       });
+      hls.subtitleDisplay = captionsEnabled;
+      if (!captionsEnabled) {
+        hls.subtitleTrack = -1;
+      }
       hlsRef.current = hls;
 
       const loadStartMs = Date.now();
@@ -177,6 +200,7 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
       });
 
       return () => {
+        video.textTracks?.removeEventListener?.('addtrack', onAddTrack);
         hls.destroy();
         hlsRef.current = null;
       };
@@ -185,6 +209,7 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
     if (video.canPlayType('application/vnd.apple.mpegurl')) {
       video.src = playbackUrl;
       const onLoaded = () => {
+        syncTextTracks();
         setLoading(false);
         void video.play().catch(() => undefined);
       };
@@ -195,6 +220,7 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
       video.addEventListener('loadedmetadata', onLoaded);
       video.addEventListener('error', onError);
       return () => {
+        video.textTracks?.removeEventListener?.('addtrack', onAddTrack);
         video.removeEventListener('loadedmetadata', onLoaded);
         video.removeEventListener('error', onError);
       };
@@ -202,8 +228,10 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
 
     setLoading(false);
     setErrorMsg('HLS playback is not supported in this browser.');
-    return undefined;
-  }, [channel?.id, useProxy, reloadKey]);
+    return () => {
+      video.textTracks?.removeEventListener?.('addtrack', onAddTrack);
+    };
+  }, [channel?.id, useProxy, reloadKey, captionsEnabled]);
 
   // On-demand render: eliminate giant black placeholder box until user picks a channel
   if (!channel) return null;
@@ -412,6 +440,7 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
           {/* 16:9 Broadcast Canvas */}
           <div className="relative aspect-video w-full bg-black">
             <video
+              key={`${channel.id}-${useProxy ? 'proxy' : 'direct'}-${reloadKey}`}
               ref={videoRef}
               playsInline
               onClick={togglePlay}
@@ -541,6 +570,21 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
                   ))}
                 </select>
               )}
+
+              <button
+                type="button"
+                onClick={() => setCaptionsEnabled((c) => !c)}
+                title={captionsEnabled ? 'Disable closed captions' : 'Enable closed captions'}
+                aria-label="Toggle closed captions"
+                className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-bold transition ${
+                  captionsEnabled
+                    ? 'border-[var(--border-strong)] bg-[var(--cta-bg)] text-[var(--cta-text)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Captions className="h-3.5 w-3.5" />
+                <span>CC</span>
+              </button>
 
               <button
                 type="button"

@@ -429,10 +429,10 @@ export const ChannelDirectory: React.FC<ChannelDirectoryProps> = ({
                       </button>
                     )}
 
-                    {(ch.health?.activeViewers ?? 0) > 1 && (
+                    {(ch.health?.activeViewers ?? 0) >= 1 && (
                       <span
-                        title="Concurrent viewers sharing server cache"
-                        className="inline-flex items-center gap-0.5 font-mono-num text-[10px] text-[var(--text-muted)]"
+                        title="Active viewers sharing live server cache"
+                        className="inline-flex items-center gap-0.5 font-mono-num text-[10px] text-[var(--text-secondary)]"
                       >
                         <Users className="h-3 w-3" />
                         {ch.health?.activeViewers}

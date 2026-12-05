@@ -102,13 +102,25 @@ export function getActiveViewerCount(channelId: string): number {
 }
 
 export function getChannelHealth(channel: Channel): ChannelHealth {
+  const activeViewers = getActiveViewerCount(channel.id);
   const cached = healthMap.get(channel.id);
   if (!cached) {
-    return getHeuristicUnknownHealth(channel);
+    const base = getHeuristicUnknownHealth(channel);
+    const boost = activeViewers > 0 ? Math.min(12, activeViewers * 4) : 0;
+    return {
+      ...base,
+      score: Math.min(100, base.score + boost),
+      activeViewers,
+    };
   }
+  const boost =
+    activeViewers > 0 && cached.status !== 'offline'
+      ? Math.min(14, activeViewers * 4)
+      : 0;
   return {
     ...cached,
-    activeViewers: getActiveViewerCount(channel.id),
+    score: Math.min(100, cached.score + boost),
+    activeViewers,
   };
 }
 
@@ -286,12 +298,15 @@ export function sortChannels(
     });
   }
 
-  // Default: 'availability' (online fastest first -> slow -> unknown -> offline)
+  // Default: 'availability' (cached active online fastest first -> slow -> unknown -> offline)
   return withHealth.sort((a, b) => {
     const ha = a.health!;
     const hb = b.health!;
     const scoreDiff = hb.score - ha.score;
     if (scoreDiff !== 0) return scoreDiff;
+
+    const viewerDiff = (hb.activeViewers ?? 0) - (ha.activeViewers ?? 0);
+    if (viewerDiff !== 0) return viewerDiff;
 
     const stDiff = STATUS_RANK[ha.status] - STATUS_RANK[hb.status];
     if (stDiff !== 0) return stDiff;

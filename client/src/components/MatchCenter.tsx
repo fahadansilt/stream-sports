@@ -268,15 +268,20 @@ export const MatchCenter: React.FC<MatchCenterProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {spotlightMatch.suggestedChannels.slice(0, 2).map((ch) => (
+                {spotlightMatch.suggestedChannels.slice(0, 1).map((ch) => (
                   <button
                     key={ch.id}
                     type="button"
                     onClick={() => onPlayChannel(ch, spotlightMatch)}
-                    className="inline-flex items-center gap-1.5 rounded bg-white px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-slate-200"
+                    className="inline-flex items-center gap-1.5 rounded bg-white px-3.5 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-slate-200"
                   >
                     <Play className="h-3 w-3 fill-current" />
-                    {ch.cleanName}
+                    <span>Watch • {ch.cleanName}</span>
+                    {(ch.health?.activeViewers ?? 0) >= 1 && (
+                      <span className="rounded bg-slate-900/10 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-slate-900">
+                        {ch.health?.activeViewers} live
+                      </span>
+                    )}
                   </button>
                 ))}
                 <button
@@ -514,10 +519,15 @@ export const MatchCenter: React.FC<MatchCenterProps> = ({
                             key={ch.id}
                             type="button"
                             onClick={() => onPlayChannel(ch, match)}
-                            className="inline-flex max-w-[175px] items-center gap-1.5 truncate rounded border border-[var(--border-strong)] bg-[var(--bg-surface-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)] transition hover:bg-[var(--cta-bg)] hover:text-[var(--cta-text)]"
+                            className="inline-flex max-w-[195px] items-center gap-1.5 truncate rounded border border-[var(--border-strong)] bg-[var(--bg-surface-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)] transition hover:bg-[var(--cta-bg)] hover:text-[var(--cta-text)]"
                           >
                             <Play className="h-2.5 w-2.5 shrink-0 fill-current" />
                             <span className="truncate">{ch.cleanName}</span>
+                            {(ch.health?.activeViewers ?? 0) >= 1 && (
+                              <span className="shrink-0 font-mono-num text-[10px] opacity-75">
+                                ({ch.health?.activeViewers})
+                              </span>
+                            )}
                           </button>
                         ))}
                         <button

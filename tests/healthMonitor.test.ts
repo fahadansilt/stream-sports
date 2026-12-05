@@ -3,6 +3,7 @@ import { beforeEach, describe, it } from 'node:test';
 import type { Channel } from '../shared/types.js';
 import {
   recordHealthObservation,
+  recordViewerActivity,
   resetHealthMonitorForTest,
   sortChannels,
 } from '../server/services/healthMonitor.js';
@@ -70,5 +71,26 @@ describe('healthMonitor & availability sorting', () => {
       sorted.map((c) => c.id),
       ['ch-4k-on', 'ch-4k-off', 'ch-720']
     );
+  });
+
+  it('promotes an online stream with active cached viewers to converge traffic', () => {
+    const idleOnline = makeChannel('ch-idle', 'Channel Idle');
+    const hotOnline = makeChannel('ch-hot', 'Channel Hot');
+    const offlineHot = makeChannel('ch-dead', 'Channel Dead');
+
+    recordHealthObservation(idleOnline, { online: true, latencyMs: 250 });
+    recordHealthObservation(hotOnline, { online: true, latencyMs: 280 });
+    recordHealthObservation(offlineHot, { online: false, latencyMs: 500, reason: 'HTTP 403' });
+
+    recordViewerActivity(hotOnline.id, 'viewer-1');
+    recordViewerActivity(hotOnline.id, 'viewer-2');
+    recordViewerActivity(offlineHot.id, 'viewer-3');
+
+    const sorted = sortChannels([idleOnline, hotOnline, offlineHot], 'availability');
+    assert.deepEqual(
+      sorted.map((c) => c.id),
+      ['ch-hot', 'ch-idle', 'ch-dead']
+    );
+    assert.equal(sorted[0].health?.activeViewers, 2);
   });
 });

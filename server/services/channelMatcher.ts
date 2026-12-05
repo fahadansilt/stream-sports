@@ -206,6 +206,11 @@ function scoreChannel(ch: Channel, keywords: string[]): number {
   else if (health.status === 'slow') score += 12;
   else if (health.status === 'offline') score -= 65;
 
+  // Funnel concurrent viewers onto the already-hot shared server stream cache
+  if ((health.activeViewers ?? 0) > 0 && health.status !== 'offline') {
+    score += 40 + Math.min(20, (health.activeViewers ?? 0) * 4);
+  }
+
   return score;
 }
 
@@ -289,7 +294,11 @@ export function buildMatchTelecasters(
   return {
     telecasters,
     suggestedChannels: [...suggestedMap.values()]
-      .sort((a, b) => (b.health?.score ?? 0) - (a.health?.score ?? 0))
+      .sort(
+        (a, b) =>
+          (b.health?.score ?? 0) - (a.health?.score ?? 0) ||
+          (b.health?.activeViewers ?? 0) - (a.health?.activeViewers ?? 0)
+      )
       .slice(0, 8),
   };
 }
