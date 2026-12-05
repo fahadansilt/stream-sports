@@ -1,6 +1,7 @@
 import type { Channel, FootballMatch, MatchesResponse } from '../../shared/types.js';
 import { config } from '../config.js';
 import { FOOTBALL_LEAGUES, buildMatchTelecasters } from './channelMatcher.js';
+import { ensureFootballSweep, waitForInitialSweep } from './healthMonitor.js';
 import { getPlaylist } from './m3uParser.js';
 
 interface EspnCompetitor {
@@ -316,11 +317,13 @@ export async function getFootballMatches(forceRefresh = false): Promise<MatchesR
   const [raw, sportsChannels] = await Promise.all([
     loadRawFixtures(forceRefresh),
     getPlaylist()
-      .then((playlist) =>
-        playlist.channels.filter((ch) =>
+      .then(async (playlist) => {
+        void ensureFootballSweep(playlist.channels).catch(() => undefined);
+        await waitForInitialSweep(5000);
+        return playlist.channels.filter((ch) =>
           ch.categories.some((c) => c.toLowerCase() === 'sports')
-        )
-      )
+        );
+      })
       .catch(() => [] as Channel[]),
   ]);
 

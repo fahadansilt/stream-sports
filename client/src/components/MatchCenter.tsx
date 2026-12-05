@@ -248,8 +248,10 @@ export const MatchCenter: React.FC<MatchCenterProps> = ({
                   <Tv className="h-3.5 w-3.5 text-amber-400" />
                   Telecasters:
                 </span>
-                {spotlightMatch.telecasters
-                  .filter((t) => t.type === 'feed')
+                {(spotlightMatch.telecasters.some((t) => t.matchedChannels.length > 0)
+                  ? spotlightMatch.telecasters.filter((t) => t.matchedChannels.length > 0)
+                  : spotlightMatch.telecasters
+                )
                   .slice(0, 4)
                   .map((t) => (
                     <span
@@ -259,18 +261,10 @@ export const MatchCenter: React.FC<MatchCenterProps> = ({
                       {t.name}
                     </span>
                   ))}
-                {spotlightMatch.telecasters.filter((t) => t.type === 'feed').length === 0 && (
-                  <span className="text-slate-300">
-                    {spotlightMatch.telecasters
-                      .slice(0, 4)
-                      .map((t) => t.name)
-                      .join(' · ')}
-                  </span>
-                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {spotlightMatch.suggestedChannels.slice(0, 1).map((ch) => {
+                {spotlightMatch.suggestedChannels.slice(0, 2).map((ch) => {
                   const viewers = Math.max(
                     ch.health?.activeViewers ?? 0,
                     presence.byChannel[ch.id] ?? 0
@@ -283,6 +277,9 @@ export const MatchCenter: React.FC<MatchCenterProps> = ({
                       className="inline-flex items-center gap-1.5 rounded bg-white px-3.5 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-slate-200"
                     >
                       <Play className="h-3 w-3 fill-current" />
+                      {ch.health?.status === 'online' && (
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      )}
                       <span>Watch • {ch.cleanName}</span>
                       {viewers >= 1 && (
                         <span className="rounded bg-slate-900/10 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-slate-900">
@@ -297,7 +294,7 @@ export const MatchCenter: React.FC<MatchCenterProps> = ({
                   onClick={() => onOpenTelecasters(spotlightMatch)}
                   className="inline-flex items-center gap-1 rounded border border-white/20 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/10"
                 >
-                  All Telecasters
+                  All Telecasters ({spotlightMatch.suggestedChannels.length})
                   <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -415,11 +412,11 @@ export const MatchCenter: React.FC<MatchCenterProps> = ({
               <div>
                 {group.items.map((match) => {
                   const ko = formatLocalKickoff(match.startTime);
-                  const feedBroadcasters = match.telecasters.filter(
-                    (t) => t.type === 'feed'
+                  const activeTelecasters = match.telecasters.filter(
+                    (t) => t.matchedChannels.length > 0
                   );
                   const shownTelecasters = (
-                    feedBroadcasters.length ? feedBroadcasters : match.telecasters
+                    activeTelecasters.length ? activeTelecasters : match.telecasters
                   ).slice(0, 3);
                   const hColor = normalizeTeamColor(match.homeTeam.color, '#64748B');
                   const aColor = normalizeTeamColor(match.awayTeam.color, '#64748B');
@@ -458,8 +455,20 @@ export const MatchCenter: React.FC<MatchCenterProps> = ({
                         )}
                       </div>
 
-                      {/* Teams & Scoreline */}
-                      <div className="flex items-center gap-3 md:col-span-5">
+                      {/* Teams & Scoreline (click to inspect match channels) */}
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => onOpenTelecasters(match)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onOpenTelecasters(match);
+                          }
+                        }}
+                        title="View all telecasters and live channels for this match"
+                        className="flex cursor-pointer items-center gap-3 rounded py-0.5 transition hover:bg-[var(--bg-surface-hover)] md:col-span-5"
+                      >
                         {/* Home */}
                         <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
                           <span className="truncate text-right text-xs font-semibold text-[var(--text-primary)] sm:text-sm">
@@ -535,6 +544,9 @@ export const MatchCenter: React.FC<MatchCenterProps> = ({
                               className="inline-flex max-w-[195px] items-center gap-1.5 truncate rounded border border-[var(--border-strong)] bg-[var(--bg-surface-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)] transition hover:bg-[var(--cta-bg)] hover:text-[var(--cta-text)]"
                             >
                               <Play className="h-2.5 w-2.5 shrink-0 fill-current" />
+                              {ch.health?.status === 'online' && (
+                                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                              )}
                               <span className="truncate">{ch.cleanName}</span>
                               {viewers >= 1 && (
                                 <span className="shrink-0 font-mono-num text-[10px] opacity-75">

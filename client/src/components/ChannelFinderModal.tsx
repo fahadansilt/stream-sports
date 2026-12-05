@@ -31,6 +31,10 @@ export const ChannelFinderModal: React.FC<ChannelFinderModalProps> = ({
 
   const feedTelecasters = match.telecasters.filter((t) => t.type === 'feed');
   const guideTelecasters = match.telecasters.filter((t) => t.type === 'league-guide');
+  const activeGuideTelecasters = guideTelecasters.filter((t) => t.matchedChannels.length > 0);
+  const unavailableGuideTelecasters = guideTelecasters.filter(
+    (t) => t.matchedChannels.length === 0
+  );
 
   const handleProbe = async (channelId: string) => {
     setProbes((prev) => ({ ...prev, [channelId]: 'loading' }));
@@ -117,6 +121,16 @@ export const ChannelFinderModal: React.FC<ChannelFinderModalProps> = ({
                 </>
               )}
             </span>
+          ) : ch.health?.status === 'online' ? (
+            <button
+              type="button"
+              onClick={() => handleProbe(ch.id)}
+              title="Server verified online — click to re-test"
+              className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 font-mono-num text-[11px] font-medium text-emerald-500 hover:bg-emerald-500/20"
+            >
+              <CheckCircle2 className="h-3 w-3" />
+              {ch.health.latencyMs ? `${ch.health.latencyMs}ms` : 'Online'}
+            </button>
           ) : (
             <button
               type="button"
@@ -168,16 +182,22 @@ export const ChannelFinderModal: React.FC<ChannelFinderModalProps> = ({
         </div>
 
         <div className="space-y-6 p-5">
-          <section>
-            <div className="mb-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              <Tv className="h-4 w-4 text-[var(--accent-live)]" />
-              <span>Official Feed Telecasters</span>
-            </div>
-            {feedTelecasters.length === 0 ? (
-              <p className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3 text-xs text-[var(--text-muted)]">
-                No match-specific telecaster listed in the live feed yet. See regional competition broadcasters below.
-              </p>
-            ) : (
+          {match.suggestedChannels.length > 0 && (
+            <section>
+              <div className="mb-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-500">
+                <Radio className="h-4 w-4" />
+                <span>Recommended Live Match Channels ({match.suggestedChannels.length})</span>
+              </div>
+              <div className="space-y-2">{match.suggestedChannels.map(renderChannelRow)}</div>
+            </section>
+          )}
+
+          {feedTelecasters.length > 0 && (
+            <section>
+              <div className="mb-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                <Tv className="h-4 w-4 text-[var(--accent-live)]" />
+                <span>Official Match Feed Broadcasters</span>
+              </div>
               <div className="space-y-3">
                 {feedTelecasters.map((t) => (
                   <div
@@ -198,57 +218,58 @@ export const ChannelFinderModal: React.FC<ChannelFinderModalProps> = ({
                       <div className="space-y-2">{t.matchedChannels.map(renderChannelRow)}</div>
                     ) : (
                       <p className="text-xs text-[var(--text-muted)]">
-                        No direct stream named &ldquo;{t.name}&rdquo; in active M3U playlist — check regional networks below.
+                        No online stream for &ldquo;{t.name}&rdquo; in active playlist — use recommended or international broadcasters above/below.
                       </p>
                     )}
                   </div>
                 ))}
               </div>
-            )}
-          </section>
+            </section>
+          )}
 
           <section>
             <div className="mb-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
               <Globe2 className="h-4 w-4" />
-              <span>Global Competition Broadcasters &amp; Matched Channels</span>
+              <span>Available International Competition Broadcasters</span>
             </div>
-            <div className="space-y-3">
-              {guideTelecasters.map((t) => (
-                <div
-                  key={t.name}
-                  className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3"
-                >
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="font-broadcast text-base font-bold uppercase text-[var(--text-primary)]">
-                      {t.name}
-                    </span>
-                    {t.region && (
-                      <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
-                        {t.region}
+            {activeGuideTelecasters.length > 0 ? (
+              <div className="space-y-3">
+                {activeGuideTelecasters.map((t) => (
+                  <div
+                    key={t.name}
+                    className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3"
+                  >
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="font-broadcast text-base font-bold uppercase text-[var(--text-primary)]">
+                        {t.name}
                       </span>
-                    )}
-                  </div>
-                  {t.matchedChannels.length > 0 ? (
+                      {t.region && (
+                        <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
+                          {t.region}
+                        </span>
+                      )}
+                    </div>
                     <div className="space-y-2">{t.matchedChannels.map(renderChannelRow)}</div>
-                  ) : (
-                    <p className="text-xs text-[var(--text-muted)]">
-                      No matching stream found in active playlist.
-                    </p>
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {match.suggestedChannels.length > 0 && (
-            <section>
-              <div className="mb-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                <Radio className="h-4 w-4" />
-                <span>Recommended Football Channels</span>
+                  </div>
+                ))}
               </div>
-              <div className="space-y-2">{match.suggestedChannels.map(renderChannelRow)}</div>
-            </section>
-          )}
+            ) : (
+              <p className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3 text-xs text-[var(--text-muted)]">
+                No regional broadcaster stream verified online in current playlist.
+              </p>
+            )}
+
+            {unavailableGuideTelecasters.length > 0 && (
+              <div className="mt-3 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-3 py-2 text-[11px] text-[var(--text-muted)]">
+                <span className="font-semibold text-[var(--text-secondary)]">
+                  Other Official Rightsholders (offline / not in M3U):{' '}
+                </span>
+                {unavailableGuideTelecasters
+                  .map((t) => (t.region ? `${t.name} (${t.region})` : t.name))
+                  .join(' • ')}
+              </div>
+            )}
+          </section>
         </div>
       </div>
     </div>

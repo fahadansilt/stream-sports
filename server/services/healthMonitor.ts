@@ -221,17 +221,22 @@ export async function probeChannelHealth(
       ct.includes('mpegurl') ||
       finalUrl.split('?')[0].toLowerCase().endsWith('.m3u8');
 
-    // Read only the first chunk so live MPEG-TS streams do not hang
+    // Read only the first chunk with a hard deadline so slow streams cannot stall probes
     let firstChunk = '';
     if (response.body) {
       const reader = response.body.getReader();
       try {
-        const { value } = await reader.read();
-        if (value && looksPlaylist) {
-          firstChunk = new TextDecoder().decode(value.slice(0, 4096));
+        const readRes = await Promise.race([
+          reader.read(),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('Stream body timeout')), Math.max(500, config.healthProbeTimeoutMs - latencyMs))
+          ),
+        ]);
+        if (readRes?.value && looksPlaylist) {
+          firstChunk = new TextDecoder().decode(readRes.value.slice(0, 4096));
         }
       } finally {
-        await reader.cancel().catch(() => undefined);
+        void reader.cancel().catch(() => undefined);
       }
     }
 
@@ -310,11 +315,11 @@ export async function ensureFootballSweep(
     return sweepInFlight;
   }
 
-  const targets = channels.filter((c) => c.isFootballFocused).slice(0, 250);
+  const targets = channels.filter((c) => c.isFootballFocused).slice(0, 260);
   if (!targets.length) return;
 
   isSweeping = true;
-  sweepInFlight = sweepChannels(targets, 10, true)
+  sweepInFlight = sweepChannels(targets, 20, true)
     .then(() => {
       lastSweepAt = Date.now();
     })
@@ -324,6 +329,14 @@ export async function ensureFootballSweep(
     });
 
   return sweepInFlight;
+}
+
+export async function waitForInitialSweep(maxWaitMs = 4500): Promise<void> {
+  if (healthRevision > 0 || !sweepInFlight) return;
+  await Promise.race([
+    sweepInFlight.catch(() => undefined),
+    new Promise<void>((resolve) => setTimeout(resolve, maxWaitMs)),
+  ]);
 }
 
 export function attachHealth(channels: Channel[]): Channel[] {
