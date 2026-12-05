@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Maximize,
   Monitor,
+  PanelTopClose,
   Pause,
   PictureInPicture2,
   Play,
@@ -28,6 +29,8 @@ interface VideoTheaterProps {
   onSelectChannel: (channel: Channel, matchContext?: FootballMatch) => void;
   onClosePlayer: () => void;
   onOpenMatchTelecasters: (match: FootballMatch) => void;
+  headerMinimized: boolean;
+  onToggleHeaderMinimized: () => void;
 }
 
 interface QualityLevel {
@@ -45,6 +48,8 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
   onSelectChannel,
   onClosePlayer,
   onOpenMatchTelecasters,
+  headerMinimized,
+  onToggleHeaderMinimized,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -63,11 +68,10 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
   const [probing, setProbing] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
+  // Enforce Server Proxy as default whenever opening or switching channels
   useEffect(() => {
     if (!channel) return;
-    if (channel.isHttpStream || channel.headers.userAgent || channel.headers.referrer) {
-      setUseProxy(true);
-    }
+    setUseProxy(true);
     setProbe(null);
   }, [channel?.id]);
 
@@ -100,11 +104,22 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
       });
       hlsRef.current = hls;
 
+      const loadStartMs = Date.now();
+      let reportedOk = false;
+
       hls.loadSource(playbackUrl);
       hls.attachMedia(video);
 
       hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
         setLoading(false);
+        if (!reportedOk) {
+          reportedOk = true;
+          void fetch(`/api/channels/${encodeURIComponent(channel.id)}/telemetry`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ok: true, latencyMs: Date.now() - loadStartMs }),
+          }).catch(() => undefined);
+        }
         setLevels(
           data.levels.map((lvl, idx) => ({
             index: idx,
@@ -137,6 +152,15 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
 
         setLoading(false);
         const code = data.response?.code;
+        void fetch(`/api/channels/${encodeURIComponent(channel.id)}/telemetry`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ok: false,
+            latencyMs: null,
+            reason: code ? `HTTP ${code}` : data.details || 'Playback error',
+          }),
+        }).catch(() => undefined);
         if (code === 403 || code === 451) {
           setErrorMsg(
             `Stream blocked by broadcaster (HTTP ${code}${channel.isGeoBlocked ? ' — Geo-blocked' : ''}). Switch to an alternate feed below.`
@@ -259,7 +283,9 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
   return (
     <section
       id="stadium-theater"
-      className="mx-auto max-w-[1440px] scroll-mt-16 px-4 pt-5 sm:px-6"
+      className={`mx-auto max-w-[1440px] px-2.5 pt-2.5 sm:px-6 sm:pt-5 ${
+        headerMinimized ? 'scroll-mt-12' : 'scroll-mt-28 md:scroll-mt-16'
+      }`}
     >
       <div
         className={`grid gap-4 ${
@@ -274,7 +300,7 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
           }`}
         >
           {/* Broadcast Chyron Header */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-elevated)] px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-elevated)] px-3 py-2 sm:px-4 sm:py-2.5">
             <div className="flex min-w-0 items-center gap-3">
               <ChannelLogo
                 src={channel.logo}
@@ -296,6 +322,11 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
                       {channel.quality}
                     </span>
                   )}
+                  {(channel.health?.activeViewers ?? 0) > 1 && (
+                    <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-1.5 py-0.5 font-mono-num text-[10px] font-medium text-[var(--text-secondary)]">
+                      {channel.health?.activeViewers} watching
+                    </span>
+                  )}
                 </div>
                 {matchContext && (
                   <p className="truncate text-[11px] font-medium text-[var(--text-secondary)]">
@@ -306,10 +337,24 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {!headerMinimized && (
+                <button
+                  type="button"
+                  onClick={onToggleHeaderMinimized}
+                  title="Minimize top header"
+                  aria-label="Minimize top header"
+                  className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] font-semibold text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] md:hidden"
+                >
+                  <PanelTopClose className="h-3.5 w-3.5" />
+                  <span>Min Header</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => setUseProxy((p) => !p)}
+                title="Server Proxy is default for CORS, HTTP streams, and custom headers"
                 className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-semibold transition ${
                   useProxy
                     ? 'border-[var(--border-strong)] bg-[var(--bg-inset)] text-[var(--text-primary)]'
@@ -317,7 +362,10 @@ export const VideoTheater: React.FC<VideoTheaterProps> = ({
                 }`}
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
-                {useProxy ? 'Server Proxy' : 'Direct'}
+                <span className="sm:hidden">{useProxy ? 'Proxy' : 'Direct'}</span>
+                <span className="hidden sm:inline">
+                  {useProxy ? 'Proxy (Default)' : 'Direct Mode'}
+                </span>
               </button>
 
               <button

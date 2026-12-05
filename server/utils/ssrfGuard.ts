@@ -125,13 +125,15 @@ export async function assertSafeUrl(
 export interface SignedAssetPayload {
   u: string;
   h?: ChannelHeaders;
+  cid?: string;
   exp: number;
 }
 
 export function signAssetToken(
   url: string,
   headers?: ChannelHeaders,
-  ttlMs: number = config.assetTokenTtlMs
+  ttlMs: number = config.assetTokenTtlMs,
+  channelId?: string
 ): string {
   const payload: SignedAssetPayload = {
     u: url,
@@ -139,6 +141,9 @@ export function signAssetToken(
   };
   if (headers && (headers.userAgent || headers.referrer)) {
     payload.h = headers;
+  }
+  if (channelId) {
+    payload.cid = channelId;
   }
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = crypto

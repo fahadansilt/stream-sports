@@ -16,4 +16,10 @@ export const config = {
     process.env.PROXY_HMAC_SECRET || crypto.randomBytes(32).toString('hex'),
   assetTokenTtlMs: Number(process.env.ASSET_TOKEN_TTL_MS ?? 4 * 60 * 60 * 1000),
   upstreamTimeoutMs: Number(process.env.UPSTREAM_TIMEOUT_MS ?? 15000),
+  streamCacheMaxBytes:
+    Math.max(16, Number(process.env.STREAM_CACHE_MAX_MB ?? 200)) * 1024 * 1024,
+  streamPlaylistCacheTtlMs: Number(process.env.STREAM_PLAYLIST_TTL_MS ?? 1500),
+  streamSegmentCacheTtlMs: Number(process.env.STREAM_SEGMENT_TTL_MS ?? 25000),
+  healthSweepIntervalMs: Number(process.env.HEALTH_SWEEP_INTERVAL_MS ?? 10 * 60 * 1000),
+  healthProbeTimeoutMs: Number(process.env.HEALTH_PROBE_TIMEOUT_MS ?? 4000),
 };

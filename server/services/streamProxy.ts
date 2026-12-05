@@ -1,95 +1,34 @@
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { Request, Response } from 'express';
-import type { ChannelHeaders } from '../../shared/types.js';
+import type { Channel, ChannelHeaders } from '../../shared/types.js';
 import { config } from '../config.js';
-import { getChannelById } from './m3uParser.js';
+import { fetchWithSafeRedirects } from '../utils/httpFetch.js';
 import {
   SsrfError,
-  assertSafeUrl,
   signAssetToken,
   verifyAssetToken,
 } from '../utils/ssrfGuard.js';
+import { recordHealthObservation, recordViewerActivity } from './healthMonitor.js';
+import { getChannelById } from './m3uParser.js';
+import { buildStreamCacheKey, sharedStreamCache } from './streamCache.js';
 
-function buildUpstreamHeaders(
-  customHeaders?: ChannelHeaders,
-  clientRange?: string
-): Record<string, string> {
-  const out: Record<string, string> = {
-    'User-Agent':
-      customHeaders?.userAgent ||
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-    Accept: '*/*',
-  };
-  if (customHeaders?.referrer) {
-    out['Referer'] = customHeaders.referrer;
-    try {
-      out['Origin'] = new URL(customHeaders.referrer).origin;
-    } catch {
-      // ignore malformed referrer origin
-    }
-  }
-  if (clientRange) {
-    out['Range'] = clientRange;
-  }
-  return out;
-}
+export { fetchWithSafeRedirects };
 
-export async function fetchWithSafeRedirects(
-  targetUrl: string,
-  customHeaders?: ChannelHeaders,
-  signal?: AbortSignal,
-  clientRange?: string
-): Promise<{ response: globalThis.Response; finalUrl: string }> {
-  let currentUrl = targetUrl;
-  const maxRedirects = 5;
-
-  for (let hop = 0; hop <= maxRedirects; hop++) {
-    await assertSafeUrl(currentUrl);
-
-    const timeoutController = new AbortController();
-    const timer = setTimeout(() => timeoutController.abort(), config.upstreamTimeoutMs);
-    const onParentAbort = () => timeoutController.abort();
-    signal?.addEventListener('abort', onParentAbort, { once: true });
-
-    let res: globalThis.Response;
-    try {
-      res = await fetch(currentUrl, {
-        method: 'GET',
-        headers: buildUpstreamHeaders(customHeaders, clientRange),
-        redirect: 'manual',
-        signal: timeoutController.signal,
-      });
-    } finally {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', onParentAbort);
-    }
-
-    if (res.status >= 300 && res.status < 400) {
-      const location = res.headers.get('location');
-      await res.body?.cancel().catch(() => undefined);
-      if (!location) {
-        return { response: res, finalUrl: currentUrl };
-      }
-      currentUrl = new URL(location, currentUrl).toString();
-      continue;
-    }
-
-    return { response: res, finalUrl: currentUrl };
-  }
-
-  throw new Error('Too many redirects from upstream stream');
-}
-
-function makeAssetProxyPath(resolvedUrl: string, headers?: ChannelHeaders): string {
-  const token = signAssetToken(resolvedUrl, headers);
+function makeAssetProxyPath(
+  resolvedUrl: string,
+  headers?: ChannelHeaders,
+  channelId?: string
+): string {
+  const token = signAssetToken(resolvedUrl, headers, config.assetTokenTtlMs, channelId);
   return `/api/stream/asset?token=${encodeURIComponent(token)}`;
 }
 
 export function rewriteM3u8Playlist(
   playlistBody: string,
   baseUrl: string,
-  headers?: ChannelHeaders
+  headers?: ChannelHeaders,
+  channelId?: string
 ): string {
   const lines = playlistBody.split(/\r?\n/);
   const rewritten: string[] = [];
@@ -102,11 +41,10 @@ export function rewriteM3u8Playlist(
     }
 
     if (trimmed.startsWith('#')) {
-      // Rewrite URI="..." inside #EXT-X-KEY, #EXT-X-MAP, #EXT-X-MEDIA, #EXT-X-I-FRAME-STREAM-INF, etc.
       const updatedTag = rawLine.replace(/URI="([^"]+)"/gi, (_match, rawUri: string) => {
         try {
           const abs = new URL(rawUri, baseUrl).toString();
-          return `URI="${makeAssetProxyPath(abs, headers)}"`;
+          return `URI="${makeAssetProxyPath(abs, headers, channelId)}"`;
         } catch {
           return `URI="${rawUri}"`;
         }
@@ -115,10 +53,9 @@ export function rewriteM3u8Playlist(
       continue;
     }
 
-    // Stream segment or child playlist URI line
     try {
       const abs = new URL(trimmed, baseUrl).toString();
-      rewritten.push(makeAssetProxyPath(abs, headers));
+      rewritten.push(makeAssetProxyPath(abs, headers, channelId));
     } catch {
       rewritten.push(rawLine);
     }
@@ -146,7 +83,91 @@ function isM3u8Response(url: string, contentType: string | null, firstChunkText?
   return false;
 }
 
-async function sendUpstreamStream(
+async function fetchUpstreamAssetForCache(
+  upstreamUrl: string,
+  headers: ChannelHeaders | undefined,
+  channelId?: string,
+  channelObj?: Channel
+) {
+  const start = Date.now();
+  const { response: upstreamRes, finalUrl } = await fetchWithSafeRedirects(
+    upstreamUrl,
+    headers
+  );
+  const latencyMs = Date.now() - start;
+
+  if (!upstreamRes.ok) {
+    await upstreamRes.body?.cancel().catch(() => undefined);
+    if (channelObj) {
+      recordHealthObservation(channelObj, {
+        online: false,
+        latencyMs,
+        reason: `HTTP ${upstreamRes.status}`,
+      });
+    }
+    return {
+      status: upstreamRes.status,
+      contentType: 'application/json; charset=utf-8',
+      body: Buffer.from(
+        JSON.stringify({
+          error: `Upstream stream returned HTTP ${upstreamRes.status}`,
+          status: upstreamRes.status,
+        }),
+        'utf8'
+      ),
+      finalUrl,
+      isPlaylist: false,
+      ttlMs: 0,
+    };
+  }
+
+  const contentType = upstreamRes.headers.get('content-type');
+  const looksLikePlaylist = isM3u8Response(finalUrl, contentType);
+
+  if (looksLikePlaylist) {
+    const bodyText = await upstreamRes.text();
+    if (bodyText.trimStart().startsWith('#EXTM3U')) {
+      const isMaster = bodyText.includes('#EXT-X-STREAM-INF');
+      const rewritten = rewriteM3u8Playlist(bodyText, finalUrl, headers, channelId);
+      if (channelObj) {
+        recordHealthObservation(channelObj, { online: true, latencyMs });
+      }
+      return {
+        status: 200,
+        contentType: 'application/vnd.apple.mpegurl; charset=utf-8',
+        body: Buffer.from(rewritten, 'utf8'),
+        finalUrl,
+        isPlaylist: true,
+        ttlMs: isMaster ? 12000 : config.streamPlaylistCacheTtlMs,
+      };
+    }
+
+    if (channelObj) {
+      recordHealthObservation(channelObj, { online: true, latencyMs });
+    }
+    return {
+      status: 200,
+      contentType: contentType || 'text/plain; charset=utf-8',
+      body: Buffer.from(bodyText, 'utf8'),
+      finalUrl,
+      isPlaylist: false,
+      ttlMs: config.streamPlaylistCacheTtlMs,
+    };
+  }
+
+  // Binary media segment (.ts, .m4s, .aac, AES key)
+  const arrBuf = await upstreamRes.arrayBuffer();
+  return {
+    status: upstreamRes.status,
+    contentType: contentType || 'video/mp2t',
+    body: Buffer.from(arrBuf),
+    finalUrl,
+    isPlaylist: false,
+    ttlMs: config.streamSegmentCacheTtlMs,
+  };
+}
+
+async function sendDirectBypassStream(
   upstreamUrl: string,
   headers: ChannelHeaders | undefined,
   req: Request,
@@ -162,7 +183,7 @@ async function sendUpstreamStream(
   const rangeHeader =
     typeof req.headers.range === 'string' ? req.headers.range : undefined;
 
-  const { response: upstreamRes, finalUrl } = await fetchWithSafeRedirects(
+  const { response: upstreamRes } = await fetchWithSafeRedirects(
     upstreamUrl,
     headers,
     abortController.signal,
@@ -171,6 +192,7 @@ async function sendUpstreamStream(
 
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.setHeader('X-PitchCast-Cache', 'BYPASS');
 
   if (!upstreamRes.ok) {
     await upstreamRes.body?.cancel().catch(() => undefined);
@@ -181,30 +203,9 @@ async function sendUpstreamStream(
     return;
   }
 
-  const contentType = upstreamRes.headers.get('content-type');
-  const looksLikePlaylist = isM3u8Response(finalUrl, contentType);
-
-  if (looksLikePlaylist) {
-    const bodyText = await upstreamRes.text();
-    if (bodyText.trimStart().startsWith('#EXTM3U')) {
-      const rewritten = rewriteM3u8Playlist(bodyText, finalUrl, headers);
-      res.status(200);
-      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
-      res.send(rewritten);
-      return;
-    }
-    res.status(200);
-    if (contentType) res.setHeader('Content-Type', contentType);
-    res.send(bodyText);
-    return;
-  }
-
   res.status(upstreamRes.status);
-  if (contentType) {
-    res.setHeader('Content-Type', contentType);
-  } else {
-    res.setHeader('Content-Type', 'video/mp2t');
-  }
+  const contentType = upstreamRes.headers.get('content-type');
+  res.setHeader('Content-Type', contentType || 'video/mp2t');
   const contentLength = upstreamRes.headers.get('content-length');
   if (contentLength) res.setHeader('Content-Length', contentLength);
   const acceptRanges = upstreamRes.headers.get('accept-ranges');
@@ -229,6 +230,32 @@ async function sendUpstreamStream(
   }
 }
 
+async function sendUpstreamStream(
+  upstreamUrl: string,
+  headers: ChannelHeaders | undefined,
+  req: Request,
+  res: Response,
+  channelId?: string,
+  channelObj?: Channel
+): Promise<void> {
+  if (typeof req.headers.range === 'string' && req.headers.range.length > 0) {
+    await sendDirectBypassStream(upstreamUrl, headers, req, res);
+    return;
+  }
+
+  const cacheKey = buildStreamCacheKey(upstreamUrl, headers);
+  const { asset, cacheStatus } = await sharedStreamCache.getOrFetch(cacheKey, () =>
+    fetchUpstreamAssetForCache(upstreamUrl, headers, channelId, channelObj)
+  );
+
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.setHeader('X-PitchCast-Cache', cacheStatus);
+  res.setHeader('Content-Type', asset.contentType);
+  res.setHeader('Content-Length', String(asset.body.byteLength));
+  res.status(asset.status).send(asset.body);
+}
+
 export async function handleChannelPlaylistProxy(req: Request, res: Response): Promise<void> {
   try {
     const channel = await getChannelById(req.params.channelId);
@@ -236,7 +263,15 @@ export async function handleChannelPlaylistProxy(req: Request, res: Response): P
       res.status(404).json({ error: 'Channel not found in active playlists' });
       return;
     }
-    await sendUpstreamStream(channel.streamUrl, channel.headers, req, res);
+    recordViewerActivity(channel.id, req.ip || 'viewer');
+    await sendUpstreamStream(
+      channel.streamUrl,
+      channel.headers,
+      req,
+      res,
+      channel.id,
+      channel
+    );
   } catch (err) {
     if (res.headersSent) return;
     if (err instanceof SsrfError) {
@@ -256,7 +291,10 @@ export async function handleAssetProxy(req: Request, res: Response): Promise<voi
       return;
     }
     const payload = verifyAssetToken(token);
-    await sendUpstreamStream(payload.u, payload.h, req, res);
+    if (payload.cid) {
+      recordViewerActivity(payload.cid, req.ip || 'viewer');
+    }
+    await sendUpstreamStream(payload.u, payload.h, req, res, payload.cid);
   } catch (err) {
     if (res.headersSent) return;
     if (err instanceof SsrfError) {

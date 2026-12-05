@@ -1,4 +1,5 @@
 import type { Channel, TelecasterInfo } from '../../shared/types.js';
+import { getChannelHealth } from './healthMonitor.js';
 
 export interface LeagueConfig {
   code: string;
@@ -199,6 +200,12 @@ function scoreChannel(ch: Channel, keywords: string[]): number {
   else if (ch.quality === '720p') score += 6;
   if (!ch.isHttpStream) score += 5;
   if (ch.isFootballFocused) score += 5;
+
+  const health = getChannelHealth(ch);
+  if (health.status === 'online') score += 35;
+  else if (health.status === 'slow') score += 12;
+  else if (health.status === 'offline') score -= 65;
+
   return score;
 }
 
@@ -214,7 +221,7 @@ export function matchChannelsForBroadcaster(
   for (const ch of sportsChannels) {
     const score = scoreChannel(ch, keywords);
     if (score > 0) {
-      scored.push({ ch, score });
+      scored.push({ ch: { ...ch, health: getChannelHealth(ch) }, score });
     }
   }
 
@@ -266,10 +273,12 @@ export function buildMatchTelecasters(
     }
   }
 
-  // Ensure suggested channels fallback includes premier football channels if specific match yielded few hits
+  // Ensure suggested channels fallback includes premier healthy football channels if specific match yielded few hits
   if (suggestedMap.size < 4) {
     const fallbackMatches = sportsChannels
       .filter((ch) => ch.isFootballFocused && !ch.isGeoBlocked)
+      .map((ch) => ({ ...ch, health: getChannelHealth(ch) }))
+      .sort((a, b) => (b.health?.score ?? 0) - (a.health?.score ?? 0))
       .slice(0, 8);
     for (const ch of fallbackMatches) {
       if (!suggestedMap.has(ch.id)) suggestedMap.set(ch.id, ch);
@@ -279,6 +288,8 @@ export function buildMatchTelecasters(
 
   return {
     telecasters,
-    suggestedChannels: [...suggestedMap.values()].slice(0, 8),
+    suggestedChannels: [...suggestedMap.values()]
+      .sort((a, b) => (b.health?.score ?? 0) - (a.health?.score ?? 0))
+      .slice(0, 8),
   };
 }

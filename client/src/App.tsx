@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChannelDirectory } from './components/ChannelDirectory';
+import { ChannelDirectory, type SortMode } from './components/ChannelDirectory';
 import { ChannelFinderModal } from './components/ChannelFinderModal';
 import { CustomPlaylistModal } from './components/CustomPlaylistModal';
 import { HeaderBar } from './components/HeaderBar';
@@ -26,6 +26,7 @@ export const App: React.FC = () => {
   const [channelsLoading, setChannelsLoading] = useState(true);
   const [channelsError, setChannelsError] = useState<string | null>(null);
   const [scope, setScope] = useState<'football' | 'sports' | 'all'>('football');
+  const [sortBy, setSortBy] = useState<SortMode>('availability');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -40,6 +41,7 @@ export const App: React.FC = () => {
   const [activeMatchContext, setActiveMatchContext] = useState<FootballMatch | null>(null);
   const [telecasterModalMatch, setTelecasterModalMatch] = useState<FootballMatch | null>(null);
   const [customModalOpen, setCustomModalOpen] = useState(false);
+  const [headerMinimized, setHeaderMinimized] = useState(false);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -73,6 +75,7 @@ export const App: React.FC = () => {
     try {
       const params = new URLSearchParams({
         scope,
+        sort: sortBy,
         page: String(page),
         limit: '48',
       });
@@ -106,6 +109,7 @@ export const App: React.FC = () => {
     hideGeoBlocked,
     hideNot247,
     customSourceUrl,
+    sortBy,
     page,
   ]);
 
@@ -117,6 +121,24 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     void fetchChannels();
+  }, [fetchChannels]);
+
+  // Refresh channel scores shortly after an active background health sweep starts
+  useEffect(() => {
+    if (!channelsData?.healthSummary?.sweeping) return;
+    const t = setTimeout(() => {
+      void fetchChannels();
+    }, 6500);
+    return () => clearTimeout(t);
+  }, [channelsData?.healthSummary?.sweeping, fetchChannels]);
+
+  const handleRecheckHealth = useCallback(async () => {
+    try {
+      await fetch('/api/channels/recheck', { method: 'POST' });
+      void fetchChannels();
+    } catch {
+      // ignore
+    }
   }, [fetchChannels]);
 
   const handleScopeChange = (nextScope: 'football' | 'sports' | 'all') => {
@@ -138,6 +160,12 @@ export const App: React.FC = () => {
     },
     []
   );
+
+  const handleClosePlayer = useCallback(() => {
+    setActiveChannel(null);
+    setActiveMatchContext(null);
+    setHeaderMinimized(false);
+  }, []);
 
   const liveMatches = useMemo(
     () => (matchesData?.matches ?? []).filter((m) => m.status === 'live'),
@@ -169,12 +197,19 @@ export const App: React.FC = () => {
             .getElementById('match-center')
             ?.scrollIntoView({ behavior: 'smooth' });
         }}
+        isVideoPlaying={Boolean(activeChannel)}
+        activeChannelName={activeChannel?.cleanName ?? null}
+        minimized={headerMinimized}
+        onToggleMinimized={() => setHeaderMinimized((v) => !v)}
+        onCloseVideo={handleClosePlayer}
       />
 
-      <ScoreTicker
-        matches={matchesData?.matches ?? []}
-        onSelectMatch={(m) => setTelecasterModalMatch(m)}
-      />
+      {!(Boolean(activeChannel) && headerMinimized) && (
+        <ScoreTicker
+          matches={matchesData?.matches ?? []}
+          onSelectMatch={(m) => setTelecasterModalMatch(m)}
+        />
+      )}
 
       <main className="pb-12">
         <VideoTheater
@@ -185,11 +220,10 @@ export const App: React.FC = () => {
           isFavorite={isFavorite}
           onToggleFavorite={toggleFavorite}
           onSelectChannel={handlePlayChannel}
-          onClosePlayer={() => {
-            setActiveChannel(null);
-            setActiveMatchContext(null);
-          }}
+          onClosePlayer={handleClosePlayer}
           onOpenMatchTelecasters={(m) => setTelecasterModalMatch(m)}
+          headerMinimized={headerMinimized}
+          onToggleHeaderMinimized={() => setHeaderMinimized((v) => !v)}
         />
 
         <MatchCenter
@@ -212,6 +246,12 @@ export const App: React.FC = () => {
           activeChannelId={activeChannel?.id ?? null}
           scope={scope}
           onScopeChange={handleScopeChange}
+          sortBy={sortBy}
+          onSortByChange={(nextSort) => {
+            setSortBy(nextSort);
+            setPage(1);
+          }}
+          onRecheckHealth={() => void handleRecheckHealth()}
           selectedCategory={selectedCategory}
           onCategoryChange={(c) => {
             setSelectedCategory(c);

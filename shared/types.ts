@@ -1,5 +1,16 @@
 export type ChannelQuality = '4K' | '1080p' | '720p' | '576p' | '480p' | 'SD';
 
+export type HealthStatus = 'online' | 'slow' | 'offline' | 'unknown';
+
+export interface ChannelHealth {
+  status: HealthStatus;
+  score: number;
+  latencyMs: number | null;
+  checkedAt: string | null;
+  activeViewers?: number;
+  reason?: string;
+}
+
 export interface ChannelHeaders {
   userAgent?: string;
   referrer?: string;
@@ -23,6 +34,7 @@ export interface Channel {
   isHttpStream: boolean;
   headers: ChannelHeaders;
   sourceId: string;
+  health?: ChannelHealth;
 }
 
 export interface TelecasterInfo {
@@ -68,7 +80,23 @@ export interface ChannelsResponse {
     sports: number;
     football: number;
   };
+  healthSummary?: {
+    online: number;
+    slow: number;
+    offline: number;
+    unknown: number;
+    sweeping: boolean;
+  };
   fetchedAt: string;
+}
+
+export interface StreamCacheStats {
+  entries: number;
+  usedBytes: number;
+  maxBytes: number;
+  hits: number;
+  misses: number;
+  coalesced: number;
 }
 
 export interface MatchesResponse {

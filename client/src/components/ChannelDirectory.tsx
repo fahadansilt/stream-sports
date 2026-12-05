@@ -1,16 +1,21 @@
 import React, { useState } from 'react';
 import {
   Activity,
+  ArrowUpDown,
   CheckCircle2,
   Filter,
   Globe2,
   Play,
+  RefreshCw,
   ShieldAlert,
   Star,
   Tv,
+  Users,
 } from 'lucide-react';
 import type { Channel, ChannelsResponse, ProbeResult } from '../types';
 import { ChannelLogo } from './PitchDecoration';
+
+export type SortMode = 'availability' | 'quality' | 'name';
 
 interface ChannelDirectoryProps {
   data: ChannelsResponse | null;
@@ -19,6 +24,9 @@ interface ChannelDirectoryProps {
   activeChannelId: string | null;
   scope: 'football' | 'sports' | 'all';
   onScopeChange: (scope: 'football' | 'sports' | 'all') => void;
+  sortBy: SortMode;
+  onSortByChange: (sort: SortMode) => void;
+  onRecheckHealth: () => void;
   selectedCategory: string;
   onCategoryChange: (cat: string) => void;
   selectedCountry: string;
@@ -45,6 +53,9 @@ export const ChannelDirectory: React.FC<ChannelDirectoryProps> = ({
   activeChannelId,
   scope,
   onScopeChange,
+  sortBy,
+  onSortByChange,
+  onRecheckHealth,
   selectedCategory,
   onCategoryChange,
   selectedCountry,
@@ -208,6 +219,20 @@ export const ChannelDirectory: React.FC<ChannelDirectoryProps> = ({
           24/7 Only
         </label>
 
+        <div className="flex items-center gap-1.5">
+          <ArrowUpDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+          <select
+            value={sortBy}
+            onChange={(e) => onSortByChange(e.target.value as SortMode)}
+            aria-label="Sort channels"
+            className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface-elevated)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] outline-none"
+          >
+            <option value="availability">Sort: Availability &amp; Speed</option>
+            <option value="quality">Sort: Quality (4K / 1080p)</option>
+            <option value="name">Sort: Name (A–Z)</option>
+          </select>
+        </div>
+
         <button
           type="button"
           onClick={() => onFavoritesOnlyChange(!favoritesOnly)}
@@ -221,9 +246,24 @@ export const ChannelDirectory: React.FC<ChannelDirectoryProps> = ({
           Favorites ({favoriteIds.length})
         </button>
 
-        <span className="ml-auto font-mono-num text-xs text-[var(--text-muted)]">
-          {data ? `${data.total} channels` : ''}
-        </span>
+        <div className="ml-auto flex items-center gap-2 font-mono-num text-xs text-[var(--text-muted)]">
+          {data?.healthSummary && (
+            <button
+              type="button"
+              onClick={onRecheckHealth}
+              title="Re-check stream availability"
+              className="inline-flex items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              <RefreshCw
+                className={`h-3 w-3 ${data.healthSummary.sweeping ? 'animate-spin' : ''}`}
+              />
+              {data.healthSummary.sweeping
+                ? 'Checking...'
+                : `${data.healthSummary.online + data.healthSummary.slow} Online`}
+            </button>
+          )}
+          <span>{data ? `${data.total} channels` : ''}</span>
+        </div>
       </div>
 
       {error && (
@@ -349,6 +389,35 @@ export const ChannelDirectory: React.FC<ChannelDirectoryProps> = ({
                           </>
                         )}
                       </span>
+                    ) : ch.health && ch.health.status !== 'unknown' ? (
+                      <span
+                        title={
+                          ch.health.reason ||
+                          `Checked ${ch.health.checkedAt ? new Date(ch.health.checkedAt).toLocaleTimeString() : ''}`
+                        }
+                        className={`inline-flex items-center gap-1 font-mono-num text-[10px] font-semibold ${
+                          ch.health.status === 'online'
+                            ? 'text-emerald-500'
+                            : ch.health.status === 'slow'
+                              ? 'text-[var(--accent-gold)]'
+                              : 'text-[var(--text-muted)]'
+                        }`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            ch.health.status === 'online'
+                              ? 'bg-emerald-500'
+                              : ch.health.status === 'slow'
+                                ? 'bg-[var(--accent-gold)]'
+                                : 'bg-rose-500/70'
+                          }`}
+                        />
+                        {ch.health.status === 'offline'
+                          ? 'Offline'
+                          : ch.health.latencyMs !== null
+                            ? `${ch.health.latencyMs}ms`
+                            : 'Online'}
+                      </span>
                     ) : (
                       <button
                         type="button"
@@ -358,6 +427,16 @@ export const ChannelDirectory: React.FC<ChannelDirectoryProps> = ({
                       >
                         <Activity className="h-3 w-3" />
                       </button>
+                    )}
+
+                    {(ch.health?.activeViewers ?? 0) > 1 && (
+                      <span
+                        title="Concurrent viewers sharing server cache"
+                        className="inline-flex items-center gap-0.5 font-mono-num text-[10px] text-[var(--text-muted)]"
+                      >
+                        <Users className="h-3 w-3" />
+                        {ch.health?.activeViewers}
+                      </span>
                     )}
 
                     {isActive ? (

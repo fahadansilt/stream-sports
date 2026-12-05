@@ -1,6 +1,10 @@
 # Example Nginx reverse proxy config for PitchCast Football IPTV Hub
 # Place in /etc/nginx/sites-available/pitchcast and enable HTTPS with Certbot.
 
+# Optional: For 1,000+ concurrent viewers watching the same channel, you can also
+# offload HLS segment caching directly in Nginx:
+# proxy_cache_path /var/cache/nginx/pitchcast levels=1:2 keys_zone=pitchcast_hls:32m max_size=1g inactive=2m use_temp_path=off;
+
 server {
     listen 80;
     server_name your-domain.example.com;

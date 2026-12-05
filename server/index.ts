@@ -5,6 +5,7 @@ import express from 'express';
 import helmet from 'helmet';
 import { config } from './config.js';
 import { apiRouter } from './routes/api.js';
+import { ensureFootballSweep } from './services/healthMonitor.js';
 import { getFootballMatches } from './services/matchesService.js';
 import { getPlaylist } from './services/m3uParser.js';
 
@@ -50,10 +51,12 @@ if (isDirectRun || config.nodeEnv === 'production') {
     console.log(
       `[PitchCast] Football IPTV server listening on http://${config.host}:${config.port}`
     );
-    // Warm M3U & football match caches in background
-    void getPlaylist().catch((err) =>
-      console.warn('[PitchCast] Warm M3U fetch warning:', err?.message ?? err)
-    );
+    // Warm M3U, football availability sweep, and match caches in background
+    void getPlaylist()
+      .then((pl) => ensureFootballSweep(pl.channels))
+      .catch((err) =>
+        console.warn('[PitchCast] Warm M3U/sweep warning:', err?.message ?? err)
+      );
     void getFootballMatches().catch((err) =>
       console.warn('[PitchCast] Warm matches fetch warning:', err?.message ?? err)
     );

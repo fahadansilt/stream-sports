@@ -1,5 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ListPlus, Moon, Search, Sun } from 'lucide-react';
+import {
+  ListPlus,
+  Moon,
+  PanelTopClose,
+  PanelTopOpen,
+  Search,
+  Sun,
+  X,
+} from 'lucide-react';
 import type { ThemeMode } from '../hooks/useFavorites';
 import { BroadcastShieldIcon } from './PitchDecoration';
 
@@ -15,6 +23,11 @@ interface HeaderBarProps {
   onToggleTheme: () => void;
   onOpenCustomM3u: () => void;
   onJumpToLiveMatches: () => void;
+  isVideoPlaying: boolean;
+  activeChannelName: string | null;
+  minimized: boolean;
+  onToggleMinimized: () => void;
+  onCloseVideo: () => void;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
@@ -29,6 +42,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onToggleTheme,
   onOpenCustomM3u,
   onJumpToLiveMatches,
+  isVideoPlaying,
+  activeChannelName,
+  minimized,
+  onToggleMinimized,
+  onCloseVideo,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [clock, setClock] = useState(() =>
@@ -58,6 +76,57 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  if (isVideoPlaying && minimized) {
+    return (
+      <header className="sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--header-bg)] backdrop-blur-md">
+        <div className="mx-auto flex h-9 max-w-[1440px] items-center justify-between gap-2 px-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-live)] animate-broadcast-dot" />
+            <span className="font-broadcast text-sm font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+              PitchCast
+            </span>
+            {activeChannelName && (
+              <span className="truncate border-l border-[var(--border-hairline)] pl-2 text-[11px] font-medium text-[var(--text-secondary)]">
+                {activeChannelName}
+              </span>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onToggleMinimized}
+              aria-label="Expand top header"
+              className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
+            >
+              <PanelTopOpen className="h-3 w-3" />
+              <span>Show Header</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label="Toggle color theme"
+              className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              {theme === 'dark' ? <Sun className="h-3 w-3" /> : <Moon className="h-3 w-3" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={onCloseVideo}
+              aria-label="Close video player"
+              title="Close player"
+              className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        </div>
+      </header>
+    );
+  }
 
   return (
     <header className="sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--header-bg)] backdrop-blur-md">
@@ -152,6 +221,19 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               <Moon className="h-4 w-4" />
             )}
           </button>
+
+          {isVideoPlaying && (
+            <button
+              type="button"
+              onClick={onToggleMinimized}
+              title="Minimize header while playing video"
+              aria-label="Minimize top header"
+              className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1.5 text-[11px] font-semibold text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            >
+              <PanelTopClose className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Minimize</span>
+            </button>
+          )}
 
           <div className="hidden border-l border-[var(--border-hairline)] pl-2.5 font-mono-num text-xs text-[var(--text-secondary)] sm:block">
             {clock}

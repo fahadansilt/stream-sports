@@ -1,8 +1,16 @@
 import { Router } from 'express';
 import type { ChannelsResponse } from '../../shared/types.js';
+import {
+  type ChannelSortMode,
+  ensureFootballSweep,
+  recordHealthObservation,
+  sortChannels,
+  summarizeHealth,
+} from '../services/healthMonitor.js';
 import { getFootballMatches } from '../services/matchesService.js';
-import { getPlaylist } from '../services/m3uParser.js';
+import { getChannelById, getPlaylist } from '../services/m3uParser.js';
 import { probeChannelStream } from '../services/probeService.js';
+import { sharedStreamCache } from '../services/streamCache.js';
 import {
   handleAssetProxy,
   handleChannelPlaylistProxy,
@@ -19,6 +27,10 @@ apiRouter.get('/health', (_req, res) => {
   });
 });
 
+apiRouter.get('/stream/cache-stats', (_req, res) => {
+  res.json(sharedStreamCache.getStats());
+});
+
 apiRouter.get('/channels', async (req, res) => {
   try {
     const scope = typeof req.query.scope === 'string' ? req.query.scope : 'football';
@@ -29,6 +41,9 @@ apiRouter.get('/channels', async (req, res) => {
       typeof req.query.country === 'string' ? req.query.country.trim().toLowerCase() : '';
     const quality =
       typeof req.query.quality === 'string' ? req.query.quality.trim().toUpperCase() : '';
+    const sortParam = typeof req.query.sort === 'string' ? req.query.sort : 'availability';
+    const sortMode: ChannelSortMode =
+      sortParam === 'quality' || sortParam === 'name' ? sortParam : 'availability';
     const hideGeoBlocked = req.query.hideGeoBlocked === 'true';
     const hideNot247 = req.query.hideNot247 === 'true';
     const sourceUrl =
@@ -37,6 +52,8 @@ apiRouter.get('/channels', async (req, res) => {
     const limit = Math.min(200, Math.max(1, Number(req.query.limit ?? 60) || 60));
 
     const playlist = await getPlaylist(sourceUrl || undefined);
+    // Ensure background availability sweep runs periodically without blocking response
+    void ensureFootballSweep(playlist.channels).catch(() => undefined);
 
     let scoped = playlist.channels;
     if (category && category.toLowerCase() !== 'all') {
@@ -52,7 +69,6 @@ apiRouter.get('/channels', async (req, res) => {
       );
     }
 
-    // Build dynamic country facets for the current scope before applying user filters
     const countryFacetsMap = new Map<
       string,
       { code: string; name: string; flag: string; count: number }
@@ -95,9 +111,10 @@ apiRouter.get('/channels', async (req, res) => {
       filtered = filtered.filter((ch) => !ch.isNot247);
     }
 
-    const total = filtered.length;
+    const sorted = sortChannels(filtered, sortMode);
+    const total = sorted.length;
     const start = (page - 1) * limit;
-    const paginated = filtered.slice(start, start + limit);
+    const paginated = sorted.slice(start, start + limit);
 
     const body: ChannelsResponse = {
       channels: paginated,
@@ -107,6 +124,7 @@ apiRouter.get('/channels', async (req, res) => {
       categories: playlist.categories,
       countries: [...countryFacetsMap.values()].sort((a, b) => b.count - a.count),
       counts: playlist.counts,
+      healthSummary: summarizeHealth(sorted),
       fetchedAt: playlist.fetchedAt,
     };
 
@@ -118,6 +136,46 @@ apiRouter.get('/channels', async (req, res) => {
     }
     res.status(502).json({
       error: err instanceof Error ? err.message : 'Unable to load playlist channels',
+    });
+  }
+});
+
+apiRouter.post('/channels/recheck', async (_req, res) => {
+  try {
+    const playlist = await getPlaylist();
+    void ensureFootballSweep(playlist.channels, true).catch(() => undefined);
+    const footballChannels = playlist.channels.filter((c) => c.isFootballFocused);
+    res.json({
+      ok: true,
+      healthSummary: summarizeHealth(footballChannels),
+    });
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'Failed to start availability sweep',
+    });
+  }
+});
+
+apiRouter.post('/channels/:id/telemetry', async (req, res) => {
+  try {
+    const channel = await getChannelById(req.params.id);
+    if (!channel) {
+      res.status(404).json({ error: 'Channel not found' });
+      return;
+    }
+    const ok = Boolean(req.body?.ok);
+    const latencyMs =
+      typeof req.body?.latencyMs === 'number' && Number.isFinite(req.body.latencyMs)
+        ? Math.max(0, Math.min(30000, Math.round(req.body.latencyMs)))
+        : null;
+    const reason =
+      typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 100) : undefined;
+
+    const health = recordHealthObservation(channel, { online: ok, latencyMs, reason });
+    res.json({ ok: true, health });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Telemetry update failed',
     });
   }
 });
